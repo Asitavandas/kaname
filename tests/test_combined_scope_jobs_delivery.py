@@ -90,7 +90,7 @@ class CombinedScopeJobsDeliveryTests(unittest.TestCase):
   # Historical installers remain frozen and reject the new function by default.
   with self.assertRaisesRegex(ValueError,'SERVER_FUNCTION_SET_CHANGED'):self.real_server_guard(raw)
   self.n['SERVER_FUNCTIONS']=[*self.n['SERVER_FUNCTIONS'],'Handler.staging_write_admin']
-  self.n['SERVER_PROTECTED']['Handler.staging_write_admin']='82779fee70e6736e8402175dae2c4de88b265e9d393e74999c2c4caa5047f757'
+  self.n['SERVER_PROTECTED']['Handler.staging_write_admin']='482ad248b1ea60535d8a0b578162dd9dd6bed2439da87e8c38ce598488f59e91'
   # Pin the reviewed GET dispatch too; do not relax authentication guards.
   # Current GET dispatch includes the signed CRL route and the audit-guarded Accounting route; historical
   # deployment guards and all authorization bodies remain frozen.
