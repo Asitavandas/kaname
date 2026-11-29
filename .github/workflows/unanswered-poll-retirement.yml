@@ -1,0 +1,21 @@
+name: AuthWire expired unanswered POLL retirement
+on:
+  pull_request:
+    paths:
+      - 'windows/connector/StagingWriteHistory.ps1'
+      - 'windows/connector/StagingWriteLifecycle.ps1'
+      - 'tools/staging_unanswered_poll_windows_check.ps1'
+      - '.github/workflows/unanswered-poll-retirement.yml'
+permissions:
+  contents: read
+jobs:
+  native-retirement:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Actual CNG signatures, immutable records and later NTFS archival
+        shell: powershell
+        run: tools/staging_unanswered_poll_windows_check.ps1

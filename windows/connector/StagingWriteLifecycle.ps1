@@ -124,8 +124,13 @@ function Read-AuthWireLifecyclePoll([string]$Life,[string]$Slot,[hashtable]$Bind
  $dir=Join-Path $Life $Slot;$p=[AuthWire.Staging.TreeLeaseV1]::new()
  try{
   $p.PinAncestors($Life);$p.PinAncestors($dir)
-  $allowed=@('poll-started.json','poll-proof.json','poll-sent.json','poll-response.json','dispatch-started.json','dispatch-failed.json','completion.json')
+  $allowed=@('poll-started.json','poll-proof.json','poll-sent.json','poll-response.json','dispatch-started.json','dispatch-failed.json','completion.json','unanswered-poll-retired.json')
   foreach($i in Get-ChildItem -LiteralPath $dir -Force){if($i.PSIsContainer -or $i.Name -cnotin $allowed){throw 'LIFECYCLE_UNKNOWN_HISTORY'};$p.PinFile($i.FullName)}
+  $retired=Join-Path $dir 'unanswered-poll-retired.json'
+  if(Test-Path -LiteralPath $retired){
+   foreach($n in @('poll-started.json','poll-proof.json','poll-sent.json')){if(-not(Test-Path -LiteralPath (Join-Path $dir $n))){throw 'POLL_RETIRE_ORIGINAL_MISSING'}}
+   foreach($n in @('poll-response.json','dispatch-started.json','dispatch-failed.json','completion.json')){if(Test-Path -LiteralPath (Join-Path $dir $n)){throw 'POLL_RETIRE_RESPONSE_CONFLICT'}}
+  }
   $file=Join-Path $dir 'poll-started.json'
   if(-not (Test-Path -LiteralPath $file)){return [pscustomobject]@{Slot=$Slot;Phase='partial_poll';Offer=$null;Started=$null;Response=$null}}
   $s=Read-AuthWireStagingJournal $file;Assert-AuthWireCandidateFields $s @('format','binding_scope','release_id','slot','started_at')
@@ -140,7 +145,14 @@ function Read-AuthWireLifecyclePoll([string]$Life,[string]$Slot,[hashtable]$Bind
   $request=Assert-AuthWireStoredWritePollAt $pr.proof $Binding $s.release_id $Key $s.started_at $sent.sent_at
   if($sent.request_id -cne $request){throw 'LIFECYCLE_POLL_RECORD_REJECTED'}
   $file=Join-Path $dir 'poll-response.json'
-  if(-not (Test-Path -LiteralPath $file)){return [pscustomobject]@{Slot=$Slot;Phase='poll_outcome_unknown';Offer=$null;Started=$s;Response=$null}}
+  if(-not (Test-Path -LiteralPath $file)){
+   $state=[pscustomobject]@{Slot=$Slot;Phase='poll_outcome_unknown';Offer=$null;Started=$s;Response=$null}
+   if(Test-Path -LiteralPath $retired){
+    $receipt=Read-AuthWireUnansweredPollRetirement $dir $state $pr.proof $sent $Binding $Key
+    $state.Phase='unanswered_poll_retired';$state|Add-Member -NotePropertyName Retirement -NotePropertyValue $receipt
+   }
+   return $state
+  }
   $r=Read-AuthWireStagingJournal $file;Assert-AuthWireCandidateFields $r @('format','poll_sha256','received_at','reply')
   if($r.format -cne 'AuthWireLifecyclePollResponseV1' -or $r.poll_sha256 -cne (Get-AuthWireWriteHash $sent) -or -not (Test-AuthWireWriteInteger $r.received_at) -or $r.received_at -lt $sent.sent_at -or $r.received_at -gt $sent.sent_at+5 -or $r.received_at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()){throw 'LIFECYCLE_POLL_RECORD_REJECTED'}
   Assert-AuthWireLifecyclePollReplyAt $r.reply $Binding $s.release_id $request $r.received_at
@@ -324,6 +336,7 @@ function Invoke-AuthWireStagingWriteLifecycleStep([string]$Root,[hashtable]$Bind
   $life=$history.Life;$slots=$history.Slots;$states=$history.ActiveStates
   for($i=0;$i -lt $states.Count;$i++){
    $s=$states[$i];$dir=Join-Path $life $s.Slot
+   if($s.Phase -ceq 'unanswered_poll_retired'){continue}
    if($s.Phase -cne 'reply_saved'){
     if($i -ne $states.Count-1){throw 'LIFECYCLE_PENDING_HISTORY_GAP'}
     return (Get-AuthWireLifecycleResult 'local_reconciliation_required')
