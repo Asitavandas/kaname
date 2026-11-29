@@ -217,6 +217,10 @@ function Read-AuthWireHistoryArchives([string]$Root,[string]$Life,$Baseline,[has
     if((Get-AuthWireWriteHash $rows) -cne $row.records_sha256){throw 'HISTORY_ARCHIVE_BYTES_CHANGED'}
     foreach($r in $rows){$bytes+=$r.size;$records++}
     $s=Read-AuthWireLifecyclePoll $cycles $slot $Binding $Key
+    if($s.Phase -ceq 'unanswered_poll_retired'){
+     if($s.Retirement.Body.completed_at -gt $a.created_at){throw 'HISTORY_ARCHIVE_INCOMPLETE_CYCLE'}
+     $states+=,$s;continue
+    }
     if($s.Phase -cne 'reply_saved'){throw 'HISTORY_ARCHIVE_INCOMPLETE_CYCLE'}
     $done=Read-AuthWireLifecycleCompletion $Root $cycles $s $Binding $Key
     $safe=Test-AuthWireHistoryAcceptedOutcome $Root $cycles $s $done $Binding $Key
@@ -237,12 +241,113 @@ function Read-AuthWireLifecycleHistory([string]$Root,[hashtable]$Binding,[Securi
  foreach($slot in $slots){$active+=,(Read-AuthWireLifecyclePoll $life $slot $Binding $Key)}
  $all=@($archives.States)+@($active);$requests=@{};$jobs=@{}
  if($null -ne $baseline.legacy){$legacy=Read-AuthWireStagingJournal (Join-Path $Root 'cycle-poll.json');$requests[$legacy.request_id]=$true;$jobs[$baseline.legacy.job_id]=$true}
- foreach($s in $all){if($null -ne $s.Offer){
+ foreach($s in $all){
+ if($s.Phase -ceq 'unanswered_poll_retired'){
+  $request=$s.Retirement.Body.review.Body.request_id
+  if($requests.ContainsKey($request)){throw 'LIFECYCLE_DUPLICATE_POLL_HISTORY'};$requests[$request]=$true
+ }
+ if($null -ne $s.Offer){
   if($requests.ContainsKey($s.Offer.request_id)){throw 'LIFECYCLE_DUPLICATE_POLL_HISTORY'};$requests[$s.Offer.request_id]=$true
   if($s.Offer.job_id -cne ''){if($jobs.ContainsKey($s.Offer.job_id)){throw 'LIFECYCLE_DUPLICATE_JOB_HISTORY'};$jobs[$s.Offer.job_id]=$true}
  }}
  Assert-AuthWireLifecycleRootEntries $Root $baseline $all $Binding $Key
  return [pscustomobject]@{Life=$life;Baseline=$baseline;Slots=$slots;States=$all;ActiveStates=$active;ArchivedThrough=$archives.Through;ArchiveHead=$archives.Head;ArchiveCount=$archives.Count}
+}
+
+# Explicit local retirement of an expired POLL with no saved reply. This is not
+# a no-job result and never authorizes CLAIM, grant consumption or filesystem IO.
+# Original records remain immutable; every later read verifies both signatures.
+function Get-AuthWireUnansweredPollFrame($Body,[string]$Purpose){
+ if($Purpose -cnotin @('AUTHWIRE-UNANSWERED-POLL-REVIEW-V1','AUTHWIRE-UNANSWERED-POLL-RETIRED-V1')){throw 'POLL_RETIRE_PURPOSE_REJECTED'}
+ return ,([Text.Encoding]::ASCII.GetBytes($Purpose+[char]10+(Get-AuthWireWriteHash $Body)+[char]10))
+}
+function New-AuthWireUnansweredPollProof($Body,[Security.Cryptography.RSACng]$Key,[string]$Purpose){
+ return [pscustomobject]@{Body=$Body;Signature=[Convert]::ToBase64String($Key.SignData((Get-AuthWireUnansweredPollFrame $Body $Purpose),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1))}
+}
+function Assert-AuthWireUnansweredPollProof($Proof,[Security.Cryptography.RSACng]$Key,[string]$Purpose){
+ Assert-AuthWireCandidateFields $Proof @('Body','Signature')
+ $sig=ConvertFrom-AuthWireWriteBase64 $Proof.Signature 512
+ if($sig.Length -ne $Key.KeySize/8 -or -not $Key.VerifyData((Get-AuthWireUnansweredPollFrame $Proof.Body $Purpose),$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw 'POLL_RETIRE_SIGNATURE_REJECTED'}
+}
+function Get-AuthWireUnansweredPollOriginal([string]$Directory,$State,$Proof,$Sent,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+ if($State.Phase -cne 'poll_outcome_unknown' -or $null -ne $State.Offer -or $null -ne $State.Response){throw 'POLL_RETIRE_NOT_UNANSWERED'}
+ $request=Assert-AuthWireStoredWritePollAt $Proof $Binding $State.Started.release_id $Key $State.Started.started_at $Sent.sent_at
+ if($Sent.request_id -cne $request -or $Sent.proof_sha256 -cne (Get-AuthWireWriteHash $Proof) -or $State.Started.slot -cne $State.Slot -or $State.Started.binding_scope -cne (Get-AuthWireJobScope $Binding)){throw 'POLL_RETIRE_ORIGINAL_REJECTED'}
+ $f=[Text.Encoding]::ASCII.GetString((ConvertFrom-AuthWireWriteBase64 $Proof.frame 2048)).Split([char]10)
+ $rows=@()
+ foreach($name in @('poll-started.json','poll-proof.json','poll-sent.json')){
+  $raw=Read-AuthWireCandidateBytes (Join-Path $Directory $name) 65536
+  $rows+=,[pscustomobject]@{name=$name;sha256=(Get-AuthWireJobHash $raw)}
+ }
+ return [pscustomobject]@{Slot=$State.Slot;RequestId=$request;Release=$State.Started.release_id;ProofExpiresAt=[long]$f[13];OriginalSha256=(Get-AuthWireWriteHash $rows)}
+}
+function Assert-AuthWireUnansweredPollReview($Proof,$Original,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+ Assert-AuthWireUnansweredPollProof $Proof $Key 'AUTHWIRE-UNANSWERED-POLL-REVIEW-V1'
+ $b=$Proof.Body
+ Assert-AuthWireCandidateFields $b @('format','binding_scope','slot','request_id','release_id','original_records_sha256','poll_expires_at','observed_at','expires_at','unknown_outcome_preserved','new_nonce_required','reply_reconstructed','can_claim','can_apply_gpo')
+ foreach($n in @('unknown_outcome_preserved','new_nonce_required')){if($b.$n -isnot [bool] -or -not $b.$n){throw 'POLL_RETIRE_REVIEW_REJECTED'}}
+ foreach($n in @('reply_reconstructed','can_claim','can_apply_gpo')){if($b.$n -isnot [bool] -or $b.$n){throw 'POLL_RETIRE_REVIEW_REJECTED'}}
+ foreach($n in @('poll_expires_at','observed_at','expires_at')){if(-not(Test-AuthWireWriteInteger $b.$n)){throw 'POLL_RETIRE_REVIEW_REJECTED'}}
+ # POLL has no write authority. Waiting an additional five minutes after its
+ # signed expiry also exceeds the bounded offer/lease window; no old nonce is sent.
+ if($b.format -cne 'AuthWireUnansweredPollReviewV1' -or $b.binding_scope -cne (Get-AuthWireJobScope $Binding) -or
+    $b.slot -cne $Original.Slot -or $b.request_id -cne $Original.RequestId -or $b.release_id -cne $Original.Release -or
+    $b.original_records_sha256 -cne $Original.OriginalSha256 -or $b.poll_expires_at -ne $Original.ProofExpiresAt -or
+    $b.observed_at -lt $Original.ProofExpiresAt+300 -or $b.expires_at-$b.observed_at -ne 60 -or $b.observed_at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()){throw 'POLL_RETIRE_REVIEW_REJECTED'}
+}
+function Read-AuthWireUnansweredPollRetirement([string]$Directory,$State,$Proof,$Sent,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+ $original=Get-AuthWireUnansweredPollOriginal $Directory $State $Proof $Sent $Binding $Key
+ $v=Read-AuthWireStagingJournal (Join-Path $Directory 'unanswered-poll-retired.json')
+ Assert-AuthWireUnansweredPollProof $v $Key 'AUTHWIRE-UNANSWERED-POLL-RETIRED-V1'
+ $b=$v.Body
+ Assert-AuthWireCandidateFields $b @('format','review','review_sha256','acknowledge','completed_at')
+ Assert-AuthWireUnansweredPollReview $b.review $original $Binding $Key
+ if($b.format -cne 'AuthWireUnansweredPollRetiredV1' -or $b.review_sha256 -cne (Get-AuthWireWriteHash $b.review) -or
+    $b.acknowledge -cne 'retire_expired_unanswered_poll_preserve_unknown_outcome' -or -not(Test-AuthWireWriteInteger $b.completed_at) -or
+    $b.completed_at -lt $b.review.Body.observed_at -or $b.completed_at -ge $b.review.Body.expires_at -or $b.completed_at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()){throw 'POLL_RETIRE_COMPLETION_REJECTED'}
+ return $v
+}
+function Get-AuthWireUnansweredPollTarget([string]$Root,[string]$Slot,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key,$Pins){
+ Assert-AuthWireStagingWriteJournalLocation $Root $Binding
+ $h=Read-AuthWireLifecycleHistory $Root $Binding $Key
+ if($h.ActiveStates.Count -eq 0 -or $h.ActiveStates[-1].Slot -cne $Slot -or $h.ActiveStates[-1].Phase -cne 'poll_outcome_unknown'){throw 'POLL_RETIRE_NOT_LATEST_UNANSWERED'}
+ $state=$h.ActiveStates[-1];$dir=Join-Path $h.Life $Slot
+ $Pins.PinAncestors($dir)
+ $items=@(Get-ChildItem -LiteralPath $dir -Force)
+ if($items.Count -ne 3){throw 'POLL_RETIRE_ORIGINAL_REJECTED'}
+ foreach($i in $items){if($i.PSIsContainer -or $i.Name -cnotin @('poll-started.json','poll-proof.json','poll-sent.json')){throw 'POLL_RETIRE_ORIGINAL_REJECTED'};$Pins.PinFile($i.FullName)}
+ $state=Read-AuthWireLifecyclePoll $h.Life $Slot $Binding $Key
+ $s=Read-AuthWireStagingJournal (Join-Path $dir 'poll-sent.json')
+ $p=Read-AuthWireStagingJournal (Join-Path $dir 'poll-proof.json')
+ $original=Get-AuthWireUnansweredPollOriginal $dir $state $p.proof $s $Binding $Key
+ return [pscustomobject]@{Directory=$dir;Original=$original}
+}
+function Get-AuthWireUnansweredPollRetirementReview([string]$Root,[string]$Slot,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+ $lock=Enter-AuthWireWriteCycleLock $Binding;$pins=[AuthWire.Staging.TreeLeaseV1]::new()
+ try{
+  $target=Get-AuthWireUnansweredPollTarget $Root $Slot $Binding $Key $pins;$o=$target.Original
+  $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  if($now -lt $o.ProofExpiresAt+300){throw 'POLL_RETIRE_WAIT_FOR_EXPIRY'}
+  $body=[pscustomobject]@{format='AuthWireUnansweredPollReviewV1';binding_scope=(Get-AuthWireJobScope $Binding);slot=$o.Slot;request_id=$o.RequestId;release_id=$o.Release;original_records_sha256=$o.OriginalSha256;poll_expires_at=$o.ProofExpiresAt;observed_at=$now;expires_at=($now+60);unknown_outcome_preserved=$true;new_nonce_required=$true;reply_reconstructed=$false;can_claim=$false;can_apply_gpo=$false}
+  $proof=New-AuthWireUnansweredPollProof $body $Key 'AUTHWIRE-UNANSWERED-POLL-REVIEW-V1'
+  return [pscustomobject]@{Proof=$proof;ProofSha256=(Get-AuthWireWriteHash $proof)}
+ }finally{$pins.Dispose();$lock.ReleaseMutex();$lock.Dispose()}
+}
+function Complete-AuthWireUnansweredPollRetirement([string]$Root,[string]$Slot,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key,$Reviewed,[string]$Acknowledge){
+ if($Acknowledge -cne 'retire_expired_unanswered_poll_preserve_unknown_outcome'){throw 'POLL_RETIRE_EXPLICIT_REVIEW_REQUIRED'}
+ Assert-AuthWireCandidateFields $Reviewed @('Proof','ProofSha256')
+ if((Get-AuthWireWriteHash $Reviewed.Proof) -cne $Reviewed.ProofSha256){throw 'POLL_RETIRE_REVIEW_CHANGED'}
+ $lock=Enter-AuthWireWriteCycleLock $Binding;$pins=[AuthWire.Staging.TreeLeaseV1]::new()
+ try{
+  $target=Get-AuthWireUnansweredPollTarget $Root $Slot $Binding $Key $pins
+  Assert-AuthWireUnansweredPollReview $Reviewed.Proof $target.Original $Binding $Key
+  $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  if($now -ge $Reviewed.Proof.Body.expires_at){throw 'POLL_RETIRE_REVIEW_EXPIRED'}
+  $body=[pscustomobject]@{format='AuthWireUnansweredPollRetiredV1';review=$Reviewed.Proof;review_sha256=$Reviewed.ProofSha256;acknowledge=$Acknowledge;completed_at=$now}
+  $receipt=New-AuthWireUnansweredPollProof $body $Key 'AUTHWIRE-UNANSWERED-POLL-RETIRED-V1'
+  Write-AuthWireStagingJournal (Join-Path $target.Directory 'unanswered-poll-retired.json') $receipt
+  return [pscustomobject]@{Phase='unanswered_poll_retired';Slot=$Slot;RequestId=$target.Original.RequestId;OriginalRecordsPreserved=$true;UnknownOutcomePreserved=$true;ReplyReconstructed=$false;CanApplyGpo=$false;NetworkSent=$false}
+ }finally{$pins.Dispose();$lock.ReleaseMutex();$lock.Dispose()}
 }
 
 function Get-AuthWireHistoryProtectedHash([string]$Root,$Pins){
@@ -279,6 +384,7 @@ function New-AuthWireHistoryReviewState([string]$Root,[hashtable]$Binding,[Secur
   $reason='active_history_not_full';$eligible=$h.Slots.Count -eq 64
   for($j=0;$j -lt $h.ActiveStates.Count;$j++){
    $s=$h.ActiveStates[$j]
+   if($s.Phase -ceq 'unanswered_poll_retired'){continue}
    if($s.Phase -cne 'reply_saved' -or -not (Test-Path -LiteralPath (Join-Path (Join-Path $h.Life $s.Slot) 'completion.json'))){$eligible=$false;$reason='pending_cycle';if($j -ne $h.ActiveStates.Count-1){throw 'LIFECYCLE_PENDING_HISTORY_GAP'};continue}
    $done=Read-AuthWireLifecycleCompletion $Root $h.Life $s $Binding $Key
    $safe=Test-AuthWireHistoryAcceptedOutcome $Root $h.Life $s $done $Binding $Key
@@ -789,6 +895,7 @@ function Get-AuthWireWriteReconciliationReview([string]$Root,[hashtable]$Binding
    $state=$h.ActiveStates[$i];$dir=Join-Path $h.Life $state.Slot
    $pins.PinAncestors($dir)
    $review.Slot=$state.Slot;$review.JobId='';$review.RecordedOutcome='';$review.AcceptedAck=$false;$review.Evidence=$null;$review.StageConsumption=$null
+   if($state.Phase -ceq 'unanswered_poll_retired'){$review.Phase='unanswered_poll_retired';continue}
    if($state.Phase -cne 'reply_saved'){
     if($i -ne $h.ActiveStates.Count-1 -or (Test-Path -LiteralPath (Join-Path $dir 'completion.json'))){throw 'LIFECYCLE_PENDING_HISTORY_GAP'}
     $review.Phase=$state.Phase
