@@ -1,0 +1,20 @@
+name: AuthWire explicit history native path checks
+on:
+  pull_request:
+    paths:
+      - 'tools/Enable-AuthWireHistoryNativePath.ps1'
+      - 'tools/staging_history_native_path_check.ps1'
+      - '.github/workflows/history-native-path.yml'
+permissions:
+  contents: read
+jobs:
+  native-path:
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Native Windows path differential and retained byte/JSON guards
+        shell: powershell
+        run: tools/staging_history_native_path_check.ps1
