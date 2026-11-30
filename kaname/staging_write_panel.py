@@ -110,4 +110,12 @@ def _describe_activation(jobs, db, ledger, public, stage, revision, worker_ready
               'stage_result_sha256': digest(stage['result']),
               'staged_tree_sha256': stage['result']['tree_sha256'],
               'writer_release_id': ledger['last_poll']['release_id']}
+    review['scope_read_request'] = {
+        'format': 'AuthWireStagedGpoActivationScopeRequestV1',
+        'target': target,
+        'stage_job_id': stage['id'],
+        'stage_result_sha256': review['stage_result_sha256'],
+        'staged_tree_sha256': review['staged_tree_sha256'],
+        'baseline_inventory_sha256': stage['target']['preview_record']['Preview']['baseline_inventory_sha256'],
+    }
     activation.update(state='package_review_available', review=review, review_sha256=digest(review))

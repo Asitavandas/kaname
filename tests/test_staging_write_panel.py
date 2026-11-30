@@ -42,6 +42,16 @@ class PanelProjectionTests(unittest.TestCase):
         self.assertEqual('package_review_available', a['state'])
         self.assertEqual(staged['job_id'], a['review']['stage_job_id'])
         self.assertEqual(self.gpo, a['review']['gpo_id'])
+        with self.f.store.connect() as db:
+            job = next(j for j in self.f.jobs._read(db)['jobs'] if j['id'] == staged['job_id'])
+        self.assertEqual(a['review']['scope_read_request'], {
+            'format': 'AuthWireStagedGpoActivationScopeRequestV1',
+            'target': job['target']['scope_target'],
+            'stage_job_id': job['id'],
+            'stage_result_sha256': digest(job['result']),
+            'staged_tree_sha256': job['result']['tree_sha256'],
+            'baseline_inventory_sha256': job['target']['preview_record']['Preview']['baseline_inventory_sha256'],
+        })
         self.assertEqual(digest(a['review']), a['review_sha256'])
         self.assertFalse(a['can_apply_gpo'])
         self.assertFalse(a['can_rollback_activation'])
