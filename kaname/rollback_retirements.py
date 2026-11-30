@@ -263,11 +263,24 @@ def record(jobs, value, actor):
 
 def queue_ledger(jobs, db, ledger, target, operation, scope):
     verified = entries(jobs, db, ledger)
-    if operation != ROLLBACK:
-        return ledger
-    stage = target['stage_receipt']['stage_job_id']
+    if operation == ROLLBACK:
+        stages = {target['stage_receipt']['stage_job_id']}
+    else:
+        from .staging_write_jobs import STAGE
+        from .stage_lock_handovers import entries as handovers
+        if operation != STAGE:
+            return ledger
+        gpo_id = target['scope_target']['gpo_id']
+        rolled_back = {j['target']['stage_receipt']['stage_job_id'] for j in ledger['jobs']
+                       if j['operation'] == ROLLBACK and j['scope'] == scope and j['state'] == 'completed' and
+                       j['result']['outcome'] == 'rolled_back' and j['target']['scope_target']['gpo_id'] == gpo_id}
+        _, handover_by_stage = handovers(jobs, db, ledger)
+        check(all(stage in handover_by_stage for stage in rolled_back), 'STAGING_WRITE_HANDOVER_REQUIRED')
+        stages = rolled_back
     retired = {r['job_id'] for r in verified if r['request']['evidence']['scope_sha256'] == scope and
-               r['request']['retirement']['completion']['Body']['stage_job_id'] == stage}
+               r['request']['retirement']['completion']['Body']['stage_job_id'] in stages}
+    if not retired:
+        return ledger
     # A copy is used solely by the busy predicate. The saved original ledger,
     # uncertain job/result/grant and all other blocked jobs remain untouched.
     return ledger | {'jobs': [j for j in ledger['jobs'] if j['id'] not in retired]}
