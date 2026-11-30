@@ -6,6 +6,7 @@ The existing authenticated review/create and peer grant gates remain mandatory.
 from .connector_jobs import scope_id, JobError
 from .connector_registry import RegistryError, digest
 from .deployment_candidates import CandidateError
+from .rollback_retirements import queue_ledger
 from .staging_write_jobs import STAGE, ROLLBACK
 
 
@@ -75,7 +76,14 @@ def _describe_activation(jobs, db, ledger, public, stage, revision, worker_ready
     gpo_id = target['gpo_id']
     # A stage result proves package placement only. It cannot establish a live
     # AD link, current endpoint scope, an activation or an activation rollback.
-    relevant = (j for j in ledger['jobs'] if j['target']['scope_target']['gpo_id'] == gpo_id)
+    try:
+        current_work = queue_ledger(jobs, db, ledger, stage['target'], STAGE, stage['scope'])
+    except JobError as error:
+        if error.code != 'STAGING_WRITE_HANDOVER_REQUIRED':
+            raise
+        activation['state'] = 'staging_attention_required'
+        return
+    relevant = (j for j in current_work['jobs'] if j['target']['scope_target']['gpo_id'] == gpo_id)
     if any(public[j['id']]['state'] in {'queued', 'leased', 'authorized', 'requires_review'}
            for j in relevant):
         activation['state'] = 'staging_attention_required'
