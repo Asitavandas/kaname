@@ -142,6 +142,23 @@ class StagingWriteJobTests(unittest.TestCase):
         self.assertTrue(self.jobs.complete(self.proof('RESULT',
                                                     self.result(rollback, grant)))['result_recorded'])
 
+    def saved_uncertain_result(self, operation=ROLLBACK, **changes):
+        if operation == ROLLBACK:
+            stage, _, _ = self.finish_stage()
+            self.enqueue(self.value(ROLLBACK, stage['job_id']))
+            offer = self.jobs.poll(self.proof())
+        else:
+            offer = self.offer()
+        grant = self.authorize(offer)
+        result = self.result(offer, grant, **({'outcome': 'requires_review', 'reason': 'OUTCOME_UNKNOWN',
+            'filesystem_effects': 'unconfirmed', 'journal_sha256': '', 'tree_sha256': ''} | changes))
+        self.jobs.complete(self.proof('RESULT', result))
+        evidence = {name: offer[name] for name in ('job_id', 'scope_sha256', 'intent_sha256')}
+        evidence.update(result_body_sha256=digest(result), accepted_ack=True)
+        request = {'expected_revision': self.store.snapshot()['revision'], 'evidence': evidence,
+                   'decision': 'acknowledge_saved_result'}
+        return offer, grant, request
+
     def test_reconciliation_is_readonly_and_compares_full_result(self):
         offer = self.offer()
         authorization = self.authorize(offer)
