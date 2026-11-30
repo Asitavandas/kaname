@@ -38,7 +38,9 @@ function New-AuthWireWriteRefusalInputPins([string]$Root,[string]$Life,$State,[h
    $saved=(Read-AuthWireRollbackOfferAt $Root $o.job_id $Binding $release $State.Response.received_at).Offer
    $p.PinFile((Get-AuthWireRollbackReservationPath $Root $o.target.stage_receipt.stage_job_id $o.job_id))
   }
-  $p.PinFile((Join-Path $Root ('gpo-'+$o.target.scope_target.gpo_id+'.json')))
+  $stageId=if($o.operation -ceq 'combined.filesystem.stage.v1'){$o.job_id}else{$o.target.stage_receipt.stage_job_id}
+  if(-not $Historical){Assert-AuthWireActiveStageLock $Root $stageId $o.target.scope_target.gpo_id}
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $stageId $o.target.scope_target.gpo_id))
   if((Get-AuthWireWriteHash $saved) -cne (Get-AuthWireWriteHash $o)){throw 'WRITE_REFUSAL_OFFER_REJECTED'}
   $failure=Read-AuthWireStagingJournal (Join-Path $dir 'dispatch-failed.json')
   if($failure.phase -cne 'preflight' -or $failure.checked_at -ge $o.expires_at){throw 'WRITE_REFUSAL_FAILURE_REJECTED'}

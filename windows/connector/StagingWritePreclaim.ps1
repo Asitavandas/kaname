@@ -292,12 +292,35 @@ function Save-AuthWireStagingWriteOffer($Offer,[hashtable]$Binding,[string]$Rele
  }finally{if($taken){$mutex.ReleaseMutex()};if($mutex){$mutex.Dispose()};$pin.Dispose()}
 }
 function Read-AuthWireStagingWriteOffer([string]$JournalRoot,[string]$JobId,[hashtable]$Binding,[string]$Release){
- return (Read-AuthWireStagingWriteOfferAt $JournalRoot $JobId $Binding $Release ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))
+ $offer=Read-AuthWireStagingWriteOfferAt $JournalRoot $JobId $Binding $Release ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+ Assert-AuthWireActiveStageLock $JournalRoot $JobId $offer.target.scope_target.gpo_id
+ return $offer
+}
+function Assert-AuthWireActiveStageLock([string]$Root,[string]$StageId,[string]$GpoId){
+ Assert-AuthWireCandidateGuid $StageId;Assert-AuthWireCandidateGuid $GpoId
+ $p=[AuthWire.Staging.TreeLeaseV1]::new()
+ try{
+  $file=Join-Path $Root ('gpo-'+$GpoId+'.json');$p.PinFile($file)
+  $v=Read-AuthWireStagingJournal $file
+  Assert-AuthWireCandidateFields $v @('format','job_id','intent_sha256')
+  if($v.format -cne 'AuthWireWriteGpoLockV1' -or $v.job_id -cne $StageId -or -not (Test-AuthWireWriteHash $v.intent_sha256) -or
+     (Test-Path -LiteralPath (Join-Path (Join-Path $Root $StageId) 'rolled-back-lock-release.json'))){
+   throw 'WRITE_ACTIVE_STAGE_LOCK_REQUIRED'
+  }
+ }finally{$p.Dispose()}
 }
 function Get-AuthWireHistoricalWriteLockPath([string]$Root,[string]$JobId,[string]$GpoId){
  # Historical bytes do not authorize execution or close a cycle. The lifecycle
  # separately verifies the CNG-signed closure before it can advance.
+ Assert-AuthWireCandidateGuid $JobId;Assert-AuthWireCandidateGuid $GpoId
  $job=Join-Path $Root $JobId;$saved=Join-Path $job 'released-gpo-lock.json'
+ $released=Join-Path $job 'rolled-back-gpo-lock.json';$proof=Join-Path $job 'rolled-back-lock-release.json'
+ if((Test-Path -LiteralPath $released) -or (Test-Path -LiteralPath $proof)){
+  if(-not (Test-Path -LiteralPath $released) -or -not (Test-Path -LiteralPath $proof) -or (Test-Path -LiteralPath $saved)){
+   throw 'STAGE_LOCK_HANDOVER_PARTIAL'
+  }
+  return $released
+ }
  if(Test-Path -LiteralPath $saved){
   if(-not (Test-Path -LiteralPath (Join-Path $job 'consumed-stage-release.json'))){throw 'WRITE_RECOVERY_PARTIAL_REQUIRES_REVIEW'}
   return $saved

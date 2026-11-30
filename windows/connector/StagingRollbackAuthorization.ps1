@@ -32,14 +32,16 @@ function Read-AuthWireRollbackOfferAt([string]$Root,[string]$JobId,[hashtable]$B
   $file=Get-AuthWireRollbackReservationPath $Root $v.offer.target.stage_receipt.stage_job_id $JobId;$p.PinFile($file);$r=Read-AuthWireStagingJournal $file
   Assert-AuthWireRollbackReservation $r $v.offer $Binding $Release
   if($v.reservation_sha256 -cne (Get-AuthWireWriteHash $r)){throw 'ROLLBACK_RESERVATION_REJECTED'}
-  $file=Join-Path $Root ('gpo-'+$v.offer.target.scope_target.gpo_id+'.json');$p.PinFile($file);$l=Read-AuthWireStagingJournal $file
+  $file=Get-AuthWireHistoricalWriteLockPath $Root $r.stage_job_id $v.offer.target.scope_target.gpo_id;$p.PinFile($file);$l=Read-AuthWireStagingJournal $file
   Assert-AuthWireCandidateFields $l @('format','job_id','intent_sha256')
   if($l.format -cne 'AuthWireWriteGpoLockV1' -or $l.job_id -cne $r.stage_job_id -or -not (Test-AuthWireWriteHash $l.intent_sha256)){throw 'ROLLBACK_ORIGINAL_LOCK_REQUIRED'}
   return [pscustomobject]@{Offer=$v.offer;Reservation=$r}
  }finally{$p.Dispose()}
 }
 function Read-AuthWireRollbackOffer([string]$Root,[string]$JobId,[hashtable]$Binding,[string]$Release){
- return (Read-AuthWireRollbackOfferAt $Root $JobId $Binding $Release ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()))
+ $saved=Read-AuthWireRollbackOfferAt $Root $JobId $Binding $Release ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+ Assert-AuthWireActiveStageLock $Root $saved.Reservation.stage_job_id $saved.Offer.target.scope_target.gpo_id
+ return $saved
 }
 function New-AuthWireRollbackInputPins([string]$Root,[string]$JobId,$Saved,[string[]]$Names){
  $p=[AuthWire.Staging.TreeLeaseV1]::new()
@@ -47,7 +49,7 @@ function New-AuthWireRollbackInputPins([string]$Root,[string]$JobId,$Saved,[stri
   $p.PinAncestors($Root);$job=Join-Path $Root $JobId;$p.PinAncestors($job)
   foreach($n in @('rollback-offer.json')+$Names){$p.PinFile((Join-Path $job $n))}
   $p.PinFile((Get-AuthWireRollbackReservationPath $Root $Saved.Reservation.stage_job_id $JobId))
-  $p.PinFile((Join-Path $Root ('gpo-'+$Saved.Offer.target.scope_target.gpo_id+'.json')))
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $Saved.Reservation.stage_job_id $Saved.Offer.target.scope_target.gpo_id))
   return $p
  }catch{$p.Dispose();throw}
 }
@@ -182,6 +184,7 @@ function Invoke-AuthWireRollbackClaimTransport([string]$Root,[string]$JobId,[has
 
 function Read-AuthWireRollbackAuthorization([string]$Root,[string]$JobId,[hashtable]$Binding,[string]$Release,[Security.Cryptography.RSACng]$Key){
  $a=Read-AuthWireRollbackAuthorizationEvidence $Root $JobId $Binding $Release $Key
+ Assert-AuthWireActiveStageLock $Root $a.Reservation.stage_job_id $a.Offer.target.scope_target.gpo_id
  if([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $a.Receipt.grant.expires_at){throw 'WRITE_AUTHORIZATION_EXPIRED'}
  return $a
 }
@@ -195,7 +198,7 @@ function New-AuthWireRollbackAuthorizationInputPins([string]$Root,[string]$JobId
   if(-not (Test-AuthWireWriteInteger $sent.sent_at)){throw 'ROLLBACK_AUTHORIZATION_REJECTED'}
   $saved=Read-AuthWireRollbackOfferAt $Root $JobId $Binding $Release $sent.sent_at
   $p.PinFile((Get-AuthWireRollbackReservationPath $Root $saved.Reservation.stage_job_id))
-  $p.PinFile((Join-Path $Root ('gpo-'+$saved.Offer.target.scope_target.gpo_id+'.json')))
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $saved.Reservation.stage_job_id $saved.Offer.target.scope_target.gpo_id))
   $originPins=New-AuthWireRollbackOriginInputPins $Root $saved.Offer
   return [pscustomobject]@{Inputs=$p;Origin=$originPins}
  }catch{if($originPins){$originPins.Dispose()};$p.Dispose();throw}
@@ -215,7 +218,7 @@ function Read-AuthWireRollbackAuthorizationEvidence([string]$Root,[string]$JobId
  try{
   $pin.PinAncestors($Root);$job=Join-Path $Root $JobId;$pin.PinAncestors($job)
   foreach($n in @('rollback-offer.json','rollback-preflight.json','rollback-claim-started.json','rollback-claim-proof.json','rollback-claim-sent.json','rollback-authorization.json')){$pin.PinFile((Join-Path $job $n))}
-  $pin.PinFile((Join-Path $Root ('gpo-'+$offer.target.scope_target.gpo_id+'.json')))
+  $pin.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $offer.target.stage_receipt.stage_job_id $offer.target.scope_target.gpo_id))
   $pin.PinFile((Get-AuthWireRollbackReservationPath $Root $offer.target.stage_receipt.stage_job_id))
   $again=Read-AuthWireRollbackOfferAt $Root $JobId $Binding $Release $timeRecord.sent_at
   if((Get-AuthWireWriteHash $again) -cne (Get-AuthWireWriteHash $saved)){throw 'WRITE_LOCAL_RECORD_CHANGED'}

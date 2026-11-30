@@ -205,7 +205,7 @@ function New-AuthWireLifecyclePoll([string]$Life,[string]$Slot,[hashtable]$Bindi
  }finally{$p.Dispose()}
 }
 
-function Assert-AuthWireLifecycleRootEntries([string]$Root,$Baseline,[object[]]$States,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+function Assert-AuthWireLifecycleRootEntries([string]$Root,$Baseline,[object[]]$States,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key,[string[]]$VerifiedHandovers=@()){
  $names=@{'write-lifecycle'='directory'};$jobs=@{};$engines=@{};$stageOps=@{};$rollbackEngines=@{}
  if($null -ne $Baseline.legacy){
   $l=$Baseline.legacy;$names['cycle-poll.json']='file';$names['cycle-offer.json']='file'
@@ -236,11 +236,21 @@ function Assert-AuthWireLifecycleRootEntries([string]$Root,$Baseline,[object[]]$
   $jobNames=@('offer.json','preflight.json','claim-started.json','claim-proof.json','claim-sent.json','authorization.json','grant-consumed.json','filesystem-intent.json','stage-launch.json','stage-child.json','stage-entered.json','stage-preflight.json','execution-complete.json','execution-observed.json','execution-requires-review.json','cycle-review.json','result-outbox.json','result-accepted.json',
    'rollback-offer.json','rollback-preflight.json','rollback-claim-started.json','rollback-claim-proof.json','rollback-claim-sent.json','rollback-authorization.json','rollback-grant-consumed.json','rollback-filesystem-intent.json','rollback-consumption-preflight.json','rollback-launch.json','rollback-child.json','rollback-entered.json','rollback-execution-preflight.json','rollback-execution-complete.json','rollback-execution-observed.json','rollback-execution-requires-review.json','rollback-result-outbox.json','rollback-result-accepted.json')
   $jobNames+=@('refusal-outbox.json','refusal-accepted.json')
-  $jobNames+=@('consumed-stage-release.json','released-gpo-lock.json','consumed-stage-closed.json')
+  $jobNames+=@('consumed-stage-release.json','released-gpo-lock.json','consumed-stage-closed.json','rolled-back-gpo-lock.json','rolled-back-lock-release.json')
   $jobNames+=@('empty-stage-cleanup-intent.json','empty-stage-cleanup-complete.json','rollback-reservation.json','rollback-retirement-review.json','rollback-retirement-complete.json')
   $jobNames+=@('rollback-consumed-retirement-review.json','rollback-consumed-retirement-complete.json','rollback-preintent-retirement-review.json','rollback-preintent-retirement-complete.json')
   foreach($n in 1..3){foreach($kind in @('attempt','proof')){$jobNames+=,('refusal-'+$kind+'-'+$n+'.json')};foreach($prefix in @('','rollback-')){foreach($kind in @('attempt','proof')){$jobNames+=,($prefix+'result-'+$kind+'-'+$n+'.json')}}}
-  foreach($id in $jobs.Keys){$dir=Join-Path $Root $id;if(-not (Test-Path -LiteralPath $dir)){continue};foreach($i in Get-ChildItem -LiteralPath $dir -Force){if($i.PSIsContainer -or $i.Name -cnotin $jobNames){throw 'LIFECYCLE_UNKNOWN_JOB_RECORD'};$p.PinFile($i.FullName)}}
+ foreach($id in $jobs.Keys){
+  $dir=Join-Path $Root $id
+  if(-not (Test-Path -LiteralPath $dir)){continue}
+  foreach($i in Get-ChildItem -LiteralPath $dir -Force){
+   if($i.PSIsContainer -or $i.Name -cnotin $jobNames){throw 'LIFECYCLE_UNKNOWN_JOB_RECORD'}
+   if($i.Name -cin @('rolled-back-gpo-lock.json','rolled-back-lock-release.json') -and $id -cnotin $VerifiedHandovers){
+    throw 'LIFECYCLE_UNVERIFIED_HANDOVER'
+   }
+   $p.PinFile($i.FullName)
+  }
+ }
   foreach($id in $engines.Keys){$dir=Join-Path $Root $id;if(-not (Test-Path -LiteralPath $dir)){continue};foreach($i in Get-ChildItem -LiteralPath $dir -Force){if($i.PSIsContainer -or $i.Name -cnotin @('intent.json','complete.json','rollback-started.json','rolled-back.json') -or ($i.Name -cin @('rollback-started.json','rolled-back.json') -and -not $rollbackEngines.ContainsKey($id))){throw 'LIFECYCLE_UNKNOWN_ENGINE_RECORD'};$p.PinFile($i.FullName)}}
  }finally{$p.Dispose()}
 }

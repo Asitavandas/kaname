@@ -54,6 +54,7 @@ function New-AuthWireStageIntentInputPins([string]$JournalRoot,[string]$JobId,[h
 }
 function Read-AuthWireAuthorizedStageIntent([string]$JournalRoot,[string]$JobId,[hashtable]$Binding,[string]$Release,[Security.Cryptography.RSACng]$Key){
  $s=Read-AuthWireAuthorizedStageIntentEvidence $JournalRoot $JobId $Binding $Release $Key
+ Assert-AuthWireActiveStageLock $JournalRoot $JobId $s.Authorization.Offer.target.scope_target.gpo_id
  if([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $s.Authorization.Receipt.grant.expires_at){throw 'WRITE_AUTHORIZATION_EXPIRED'}
  return $s
 }

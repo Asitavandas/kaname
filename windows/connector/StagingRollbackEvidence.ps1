@@ -5,6 +5,7 @@ Set-StrictMode -Version 2
 function Read-AuthWireRollbackOrigin($Offer,[hashtable]$Binding,[string]$Release,[Security.Cryptography.RSACng]$Key){
  Assert-AuthWireWriteOffer $Offer $Binding $Release $Offer.request_id
  $id=$Offer.target.stage_receipt.stage_job_id;$root=Get-AuthWireStagingWriteJournalRoot $Binding
+ Assert-AuthWireActiveStageLock $root $id $Offer.target.scope_target.gpo_id
  $lock=Enter-AuthWireWriteOutcomeLock $id
  try{
   $origin=Read-AuthWireRollbackOriginEvidenceAt $Offer $Binding $Release $Key ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
@@ -35,7 +36,7 @@ function Read-AuthWireRollbackOriginEvidenceAt($Offer,[hashtable]$Binding,[strin
   $job=Join-Path $root $id;$p.PinAncestors($root);$p.PinAncestors($job)
   # Hold the ENTIRE immutable authority/observation/result chain for this read.
   foreach($n in @('offer.json','preflight.json','claim-started.json','claim-proof.json','claim-sent.json','authorization.json','grant-consumed.json','filesystem-intent.json','stage-launch.json','stage-child.json','stage-preflight.json','execution-complete.json','execution-observed.json','result-outbox.json','result-accepted.json')){$p.PinFile((Join-Path $job $n))}
-  $p.PinFile((Join-Path $root ('gpo-'+$Offer.target.scope_target.gpo_id+'.json')))
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $root $id $Offer.target.scope_target.gpo_id))
   $record=Read-AuthWireStagingJournal (Join-Path $job 'offer.json')
   Assert-AuthWireCandidateFields $record @('format','binding_scope','release_id','offer')
   Assert-AuthWireCandidateGuid $record.release_id
@@ -170,7 +171,7 @@ function New-AuthWireRollbackOriginInputPins([string]$Root,$Offer){
  try{
   $p.PinAncestors($Root);$job=Join-Path $Root $Offer.target.stage_receipt.stage_job_id;$p.PinAncestors($job)
   foreach($n in @('offer.json','preflight.json','claim-started.json','claim-proof.json','claim-sent.json','authorization.json','grant-consumed.json','filesystem-intent.json','stage-launch.json','stage-child.json','stage-preflight.json','execution-complete.json','execution-observed.json','result-outbox.json','result-accepted.json')){$p.PinFile((Join-Path $job $n))}
-  $p.PinFile((Join-Path $Root ('gpo-'+$Offer.target.scope_target.gpo_id+'.json')))
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $Offer.target.stage_receipt.stage_job_id $Offer.target.scope_target.gpo_id))
   # GUID locator only; the full check independently derives the same operation
   # from these immutable records. This early pin never grants authority.
   $locator=Read-AuthWireStagingJournal (Join-Path $job 'filesystem-intent.json')
