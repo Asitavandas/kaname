@@ -2,7 +2,8 @@
 param([string]$SdkRoot=(Join-Path $PSScriptRoot '..\windows\connector'))
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2
 . (Join-Path $SdkRoot 'Test-AuthWireDeploymentCandidate.ps1') -LibraryOnly
-foreach($f in @('Invoke-AuthWireConnectorProbeJob.ps1','Invoke-AuthWireCandidateJob.ps1','DeploymentScope.ps1','CombinedCandidateContent.ps1','Invoke-AuthWireCombinedJob.ps1','CombinedDeploymentScope.ps1','Invoke-AuthWireCombinedScopeJob.ps1','GpoActivationScope.ps1','SysvolInventory.ps1','StagingFilesystem.ps1','CombinedStagingPreview.ps1')){. (Join-Path $SdkRoot $f)}
+foreach($f in @('Invoke-AuthWireConnectorProbeJob.ps1','Invoke-AuthWireCandidateJob.ps1','DeploymentScope.ps1','CombinedCandidateContent.ps1','Invoke-AuthWireCombinedJob.ps1','CombinedDeploymentScope.ps1','Invoke-AuthWireCombinedScopeJob.ps1','SysvolInventory.ps1','StagingFilesystem.ps1','CombinedStagingPreview.ps1')){. (Join-Path $SdkRoot $f)}
+. (Join-Path $PSScriptRoot '..\windows\connector\GpoActivationScope.ps1')
 $script:checks=0
 function Check([bool]$Value,[string]$Name){if(-not $Value){throw ('ACTIVATION_FIXTURE:'+ $Name)};$script:checks++}
 function Reject($Fn,[string]$Name){$failed=$false;try{& $Fn|Out-Null}catch{$failed=$true};Check $failed $Name}

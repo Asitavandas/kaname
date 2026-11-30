@@ -41,5 +41,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      # This controller branch is tested with the pinned Windows SDK used by the pilot.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '60358fa0db226b030ec597301e9e8f3d4c81c24b'
+          path: windows-scope-sdk
+          persist-credentials: false
       - shell: powershell
-        run: .\tools\gpo_activation_scope_windows_check.ps1
+        run: .\tools\gpo_activation_scope_windows_check.ps1 -SdkRoot (Resolve-Path .\windows-scope-sdk\windows\connector).Path
