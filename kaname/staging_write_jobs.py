@@ -496,6 +496,9 @@ class StagingWriteJobs(ConnectorJobs):
         return review
 
     def review_reconciliation(self, value, actor):
+        from . import stage_lock_handovers
+        if type(value) is dict and value.get('decision') == stage_lock_handovers.DECISION:
+            return stage_lock_handovers.review(self, value, actor)
         if type(value) is dict and value.get('decision') == 'accept_consumed_rollback_retirement':
             from .rollback_retirements import review
             return review(self, value, actor)
@@ -505,6 +508,9 @@ class StagingWriteJobs(ConnectorJobs):
             return self._reconciliation_decision_review(db, value, actor)
 
     def record_reconciliation(self, value, actor):
+        from . import stage_lock_handovers
+        if type(value) is dict and value.get('decision') == stage_lock_handovers.DECISION:
+            return stage_lock_handovers.record(self, value, actor)
         if type(value) is dict and value.get('decision') == 'accept_consumed_rollback_retirement':
             from .rollback_retirements import record
             return record(self, value, actor)
