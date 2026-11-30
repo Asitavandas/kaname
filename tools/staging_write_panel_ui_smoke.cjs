@@ -40,6 +40,36 @@ const assert=require('node:assert/strict');
  }
  try{
   {
+   const {page,errors}=await fixture();
+   await page.evaluate(()=>{
+    writeState.gpo_activation_review={format:'AuthWireGpoActivationReviewV1',enabled:true,state:'stage_required',review:null,review_sha256:null,can_apply_gpo:false,can_rollback_activation:false};
+    return loadCandidateStatus();
+   });
+   const review=page.locator('[data-gpo-activation-review]');
+   assert.match(await review.textContent(),/geri alınmamış bir paket/);
+   assert.equal(await review.getByRole('button').count(),0);
+   await page.evaluate(()=>{writeState.gpo_activation_review.can_apply_gpo=true;return loadCandidateStatus();});
+   assert.equal(await review.count(),0);
+   assert.deepEqual(errors,[]);checks+=4;await page.close();
+  }
+  {
+   const {page,errors}=await fixture('rollback');
+   await page.evaluate(()=>{
+    const target=writeState.panel_workflow.rollback_targets[0];
+    writeState.gpo_activation_review={format:'AuthWireGpoActivationReviewV1',enabled:true,state:'package_review_available',
+     review:{format:'AuthWireGpoActivationPackageReviewV1',revision:writeState.revision,gpo_id:writeState.panel_workflow.gpo_id,
+      candidate_id:target.candidate_id,stage_job_id:target.stage_job_id,plan_version:1,target_count:3,manifest_sha256:'a'.repeat(64)},
+     review_sha256:'d'.repeat(64),can_apply_gpo:false,can_rollback_activation:false};
+    return loadCandidateStatus();
+   });
+   const activation=page.locator('[data-gpo-activation-review]');
+   assert.match(await activation.textContent(),/Paket sürümü 1/);
+   assert.equal(await activation.getByRole('button').count(),0);
+   await page.evaluate(()=>{writeState.gpo_activation_review.review.revision--;return loadCandidateStatus();});
+   assert.equal(await activation.count(),0);
+   assert.deepEqual(errors,[]);checks+=4;await page.close();
+  }
+  {
    const {page,errors}=await fixture();await page.getByRole('button',{name:'Paket dosyalarını hazırlamayı önizle',exact:true}).click();
    const send=page.getByRole('button',{name:'Onayla ve gönder',exact:true});await send.waitFor();assert(await send.isDisabled());
    assert.equal(await page.evaluate(()=>creates.length),0);await page.getByRole('checkbox',{name:'Bu paket dosyası işlemini onaylıyorum.',exact:true}).check();await send.click();

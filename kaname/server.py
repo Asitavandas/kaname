@@ -415,8 +415,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path != '/api/deployment/staging-write':
                     raise ValueError()
                 result = jobs.status()
-                from .staging_write_panel import describe
-                result['panel_workflow'] = describe(jobs, result, pilot)
+                from .staging_write_panel import describe_workflows
+                result.update(describe_workflows(jobs, result, pilot))
             else:
                 value = self.read_body()
                 with self.server.admin.connect() as adb:

@@ -34,6 +34,7 @@ class PanelHTTPTests(unittest.TestCase):
         self.assertFalse(result['panel_workflow']['enabled'])
         self.assertFalse(result['approval_enabled'])
         self.assertFalse(result['can_apply_gpo'])
+        self.assertFalse(result['gpo_activation_review']['enabled'])
         self.assertEqual(409, self.f.request('POST', '/api/deployment/staging-write/create', {}, self.f.headers)[0])
         self.assertEqual(before, self.f.store.snapshot())
 
@@ -47,6 +48,11 @@ class PanelHTTPTests(unittest.TestCase):
         self.assertTrue(result['panel_workflow']['worker_ready'])
         self.assertEqual(gpo, result['panel_workflow']['gpo_id'])
         self.assertFalse(result['panel_workflow']['can_apply_gpo'])
+        activation = result['gpo_activation_review']
+        self.assertTrue(activation['enabled'])
+        self.assertEqual('stage_required', activation['state'])
+        self.assertIsNone(activation['review'])
+        self.assertFalse(activation['can_rollback_activation'])
         self.assertEqual(before, self.f.ledger())
 
     def test_panel_status_and_review_retain_both_permissions_and_real_session(self):

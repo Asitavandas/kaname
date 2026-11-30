@@ -82,7 +82,7 @@ class CombinedRegistrationDeliveryTests(unittest.TestCase):
   # Historical installers remain frozen and reject the new function by default.
   with self.assertRaisesRegex(ValueError,'SERVER_FUNCTION_SET_CHANGED'):self.real_server_guard(raw)
   self.n['SERVER_FUNCTIONS']=[*self.n['SERVER_FUNCTIONS'],'Handler.staging_write_admin']
-  self.n['SERVER_PROTECTED']['Handler.staging_write_admin']='482ad248b1ea60535d8a0b578162dd9dd6bed2439da87e8c38ce598488f59e91'
+  self.n['SERVER_PROTECTED']['Handler.staging_write_admin']='1595f0a8a7eb074cf28034b198d5cdb1876c8c43b72e9d12725bad0034dcfdca'
   # Pin the reviewed GET dispatch too; do not relax authentication guards.
   # Current GET dispatch includes the signed CRL route and the audit-guarded Accounting route; historical
   # deployment guards and all authorization bodies remain frozen.
