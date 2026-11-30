@@ -495,19 +495,25 @@ function New-AuthWireHistoryReviewState([string]$Root,[hashtable]$Binding,[Secur
  Assert-AuthWireStagingWriteJournalLocation $Root $Binding;Initialize-AuthWireStagingFilesystemTypes
  $pins=[AuthWire.Staging.TreeLeaseV1]::new();$leases=[Collections.Generic.List[IDisposable]]::new()
  try{
-  $pins.PinAncestors($Root);$h=Read-AuthWireLifecycleHistory $Root $Binding $Key
-  $pins.PinAncestors($h.Life);$pins.PinFile((Join-Path $h.Life 'baseline.json'))
+  $pins.PinAncestors($Root);$life=Get-AuthWireWriteLifecyclePath $Root $Binding
+  $pins.PinAncestors($life);$pins.PinFile((Join-Path $life 'baseline.json'))
+  # Discovery only. The signed archive chain and authoritative slot sequence
+  # are validated below, with the discovered cycles already pinned.
+  $slots=@(Get-ChildItem -LiteralPath $life -Directory -Force | Where-Object {$_.Name -cmatch '\A[0-9]{6}\z'} | ForEach-Object {$_.Name})
+  if($slots.Count -gt 64){throw 'LIFECYCLE_HISTORY_LIMIT'}
+  [Array]::Sort($slots,[StringComparer]::Ordinal)
   $protected=Get-AuthWireHistoryProtectedHash $Root $pins
   $cycleRows=@();$details=@();$total=[long]0;$records=0
-  foreach($slot in $h.Slots){
-   $lease=[AuthWire.Staging.TreeLeaseV1]::Tree((Join-Path $h.Life $slot),$false);$leases.Add($lease)
+  foreach($slot in $slots){
+   $lease=[AuthWire.Staging.TreeLeaseV1]::Tree((Join-Path $life $slot),$false);$leases.Add($lease)
    $rows=Get-AuthWireHistoryCycleRows $lease
    $cycleRows+=,[pscustomobject]@{slot=$slot;records_sha256=(Get-AuthWireWriteHash $rows)}
    $details+=,[pscustomobject]@{Slot=$slot;Rows=$rows}
    foreach($r in $rows){$total+=$r.size;$records++}
   }
-  # Revalidate semantics while all active bytes and protected originals are held.
+  # Validate semantics while all active bytes and protected originals are held.
   $h=Read-AuthWireLifecycleHistory $Root $Binding $Key
+  if(($slots -join ',') -cne ($h.Slots -join ',')){throw 'HISTORY_REVIEW_CHANGED'}
   if((Get-AuthWireHistoryProtectedHash $Root $pins) -cne $protected){throw 'HISTORY_PROTECTED_CHANGED'}
   $reason='active_history_not_full';$eligible=$h.Slots.Count -eq 64
   for($j=0;$j -lt $h.ActiveStates.Count;$j++){
