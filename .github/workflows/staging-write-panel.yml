@@ -9,6 +9,8 @@ on:
       - 'kaname/static/index.html'
       - 'tests/test_staging_write_panel*.py'
       - 'tools/staging_write_panel_ui_smoke.cjs'
+      - 'tools/gpo_activation_scope_windows_check.ps1'
+      - 'windows/connector/*GpoActivationScope.ps1'
       - '.github/workflows/staging-write-panel.yml'
 permissions:
   contents: read
@@ -32,3 +34,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tools/staging_write_panel_ui_smoke.cjs
       - run: node tools/deployment_candidate_ui_smoke.cjs
+  activation-scope:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: .\tools\gpo_activation_scope_windows_check.ps1

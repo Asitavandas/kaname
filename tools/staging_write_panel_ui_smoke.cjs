@@ -64,10 +64,13 @@ const assert=require('node:assert/strict');
    });
    const activation=page.locator('[data-gpo-activation-review]');
    assert.match(await activation.textContent(),/Paket sürümü 1/);
+   assert.match(await activation.textContent(),/Tek cihazlık pilot için ayrı bir paket kapsamı gerekiyor/);
+   await page.evaluate(()=>{writeState.gpo_activation_review.review.target_count=1;return loadCandidateStatus();});
+   assert.doesNotMatch(await activation.textContent(),/Tek cihazlık pilot için ayrı bir paket kapsamı gerekiyor/);
    assert.equal(await activation.getByRole('button').count(),0);
    await page.evaluate(()=>{writeState.gpo_activation_review.review.revision--;return loadCandidateStatus();});
    assert.equal(await activation.count(),0);
-   assert.deepEqual(errors,[]);checks+=4;await page.close();
+   assert.deepEqual(errors,[]);checks+=6;await page.close();
   }
   {
    const {page,errors}=await fixture();await page.getByRole('button',{name:'Paket dosyalarını hazırlamayı önizle',exact:true}).click();

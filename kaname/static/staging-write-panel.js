@@ -42,8 +42,9 @@
       p.target_count<1||p.target_count>512||!hash.test(p.manifest_sha256)||!hash.test(a.review_sha256))return;
    group.append(depNode('p','Paket sürümü '+p.plan_version+' · Hazırlama kapsamındaki bilgisayar: '+p.target_count),
                 depNode('p','Paket özeti: '+p.manifest_sha256),
-                depNode('p','Hazırlama görevi: '+p.stage_job_id),
-                depNode('p','GPO bağlantısı ve uç kapsamı ayrıca doğrulanmalı. Uygulama ve geri alma kapalı.'));
+                depNode('p','Hazırlama görevi: '+p.stage_job_id));
+   if(p.target_count>1)group.append(depNode('p','Tek cihazlık pilot için ayrı bir paket kapsamı gerekiyor.'));
+   group.append(depNode('p','Etkinleştirmeden önce Connector, hazırlanan dosyaları ve güncel AD kapsamını doğrulamalı.'));
   }else return;
   box.append(group);
  }
