@@ -31,7 +31,7 @@ function New-AuthWireRollbackExecutionInputPins([string]$Root,[string]$JobId,[ha
   if(-not (Test-AuthWireWriteInteger $sent.sent_at)){throw 'ROLLBACK_EXECUTION_INPUT_REJECTED'}
   $saved=Read-AuthWireRollbackOfferAt $Root $JobId $Binding $Release $sent.sent_at
   $p.PinFile((Get-AuthWireRollbackReservationPath $Root $saved.Reservation.stage_job_id))
-  $p.PinFile((Join-Path $Root ('gpo-'+$saved.Offer.target.scope_target.gpo_id+'.json')))
+  $p.PinFile((Get-AuthWireHistoricalWriteLockPath $Root $saved.Reservation.stage_job_id $saved.Offer.target.scope_target.gpo_id))
   $originPins=New-AuthWireRollbackOriginInputPins $Root $saved.Offer
   return [pscustomobject]@{Inputs=$p;Origin=$originPins}
  }catch{if($originPins){$originPins.Dispose()};$p.Dispose();throw}
@@ -64,6 +64,7 @@ function Read-AuthWireAuthorizedRollbackIntentEvidence([string]$Root,[string]$Jo
 }
 function Read-AuthWireAuthorizedRollbackIntent([string]$Root,[string]$JobId,[hashtable]$Binding,[string]$Release,[Security.Cryptography.RSACng]$Key){
  $s=Read-AuthWireAuthorizedRollbackIntentEvidence $Root $JobId $Binding $Release $Key
+ Assert-AuthWireActiveStageLock $Root $s.Authorization.Reservation.stage_job_id $s.Authorization.Offer.target.scope_target.gpo_id
  if([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $s.Intent.expires_at){throw 'ROLLBACK_AUTHORIZATION_EXPIRED'}
  return $s
 }

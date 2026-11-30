@@ -14,6 +14,7 @@ function Assert-AuthWireStagingWriteJournalLocation([string]$JournalRoot,[hashta
 }
 function Read-AuthWireWriteAuthorization([string]$JournalRoot,[string]$JobId,[hashtable]$Binding,[string]$Release,[Security.Cryptography.RSACng]$Key){
  $a=Read-AuthWireWriteAuthorizationEvidence $JournalRoot $JobId $Binding $Release $Key
+ Assert-AuthWireActiveStageLock $JournalRoot $JobId $a.Offer.target.scope_target.gpo_id
  if([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $a.Receipt.grant.expires_at){throw 'WRITE_AUTHORIZATION_EXPIRED'}
  return $a
 }

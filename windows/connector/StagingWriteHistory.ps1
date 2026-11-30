@@ -250,8 +250,136 @@ function Read-AuthWireLifecycleHistory([string]$Root,[hashtable]$Binding,[Securi
   if($requests.ContainsKey($s.Offer.request_id)){throw 'LIFECYCLE_DUPLICATE_POLL_HISTORY'};$requests[$s.Offer.request_id]=$true
   if($s.Offer.job_id -cne ''){if($jobs.ContainsKey($s.Offer.job_id)){throw 'LIFECYCLE_DUPLICATE_JOB_HISTORY'};$jobs[$s.Offer.job_id]=$true}
  }}
- Assert-AuthWireLifecycleRootEntries $Root $baseline $all $Binding $Key
+ $handovers=@(Assert-AuthWireRolledBackStageLockHandovers $Root $life $archives $Binding $Key)
+ Assert-AuthWireLifecycleRootEntries $Root $baseline $all $Binding $Key $handovers
  return [pscustomobject]@{Life=$life;Baseline=$baseline;Slots=$slots;States=$all;ActiveStates=$active;ArchivedThrough=$archives.Through;ArchiveHead=$archives.Head;ArchiveCount=$archives.Count}
+}
+
+function Get-AuthWireRolledBackLockFrame($Body){
+ return ,([Text.Encoding]::ASCII.GetBytes("AUTHWIRE-ROLLED-BACK-STAGE-LOCK-RELEASE-V1`n"+(Get-AuthWireWriteHash $Body)+"`n"))
+}
+function Get-AuthWireArchivedCycleArea([string]$Life,[string]$Slot){
+ $index=[int][Math]::Ceiling([int]$Slot / 64.0)
+ return (Join-Path $Life ('history-archives\'+$index.ToString('D6')+'\cycles'))
+}
+function Resolve-AuthWireArchivedStageRollback($Archives,[string]$StageId,[string]$RollbackId){
+ Assert-AuthWireCandidateGuid $StageId;Assert-AuthWireCandidateGuid $RollbackId
+ $stage=@($Archives.States|Where-Object {$null -ne $_.Offer -and $_.Offer.job_id -ceq $StageId})
+ $rollback=@($Archives.States|Where-Object {$null -ne $_.Offer -and $_.Offer.job_id -ceq $RollbackId})
+ if($stage.Count -ne 1 -or $rollback.Count -ne 1 -or [int]$stage[0].Slot -ge [int]$rollback[0].Slot -or
+    $stage[0].Offer.operation -cne 'combined.filesystem.stage.v1' -or
+    $rollback[0].Offer.operation -cne 'combined.filesystem.rollback.v1' -or
+    $rollback[0].Offer.target.stage_receipt.stage_job_id -cne $StageId -or
+    (Get-AuthWireWriteHash $stage[0].Offer.target.scope_target) -cne (Get-AuthWireWriteHash $rollback[0].Offer.target.scope_target)){
+  throw 'STAGE_LOCK_HANDOVER_PREDECESSOR_REJECTED'
+ }
+ return [pscustomobject]@{Stage=$stage[0];Rollback=$rollback[0]}
+}
+function Assert-AuthWireRolledBackStageLockHandovers([string]$Root,[string]$Life,$Archives,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key){
+ foreach($stage in $Archives.States){
+  if($null -eq $stage.Offer -or $stage.Offer.operation -cne 'combined.filesystem.stage.v1'){continue}
+  $id=$stage.Offer.job_id;$gpo=$stage.Offer.target.scope_target.gpo_id
+  $job=Join-Path $Root $id
+  $seal=Join-Path $job 'rolled-back-lock-release.json';$saved=Join-Path $job 'rolled-back-gpo-lock.json'
+  if(-not (Test-Path -LiteralPath $seal) -and -not (Test-Path -LiteralPath $saved)){continue}
+  $p=[AuthWire.Staging.TreeLeaseV1]::new()
+  try{
+   $p.PinAncestors($job);$p.PinFile($seal);$p.PinFile($saved)
+   $proof=Read-AuthWireStagingJournal $seal
+   Assert-AuthWireCandidateFields $proof @('Body','Signature')
+   $b=$proof.Body
+   Assert-AuthWireCandidateFields $b @('format','binding_scope','gpo_id','stage_job_id','rollback_job_id','stage_intent_sha256','stage_result_sha256','rollback_result_sha256','rollback_ack_sha256','lock_bytes_sha256','baseline_sha256','sealed_at')
+   if($b.format -cne 'AuthWireRolledBackStageLockReleaseV1' -or $b.binding_scope -cne (Get-AuthWireJobScope $Binding) -or
+      $b.stage_job_id -cne $id -or $b.gpo_id -cne $gpo -or $b.stage_intent_sha256 -cne $stage.Offer.intent_sha256 -or
+      $b.baseline_sha256 -cne $stage.Offer.target.preview_record.Preview.baseline_inventory_sha256 -or
+      -not (Test-AuthWireWriteInteger $b.sealed_at) -or $b.sealed_at -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
+      -not $Key.VerifyData((Get-AuthWireRolledBackLockFrame $b),(ConvertFrom-AuthWireWriteBase64 $proof.Signature 512),
+          [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)){
+    throw 'STAGE_LOCK_HANDOVER_SIGNATURE_REJECTED'
+   }
+   $pair=Resolve-AuthWireArchivedStageRollback $Archives $id $b.rollback_job_id
+   $stageDone=Join-Path (Join-Path (Get-AuthWireArchivedCycleArea $Life $stage.Slot) $stage.Slot) 'completion.json'
+   $rollbackDone=Join-Path (Join-Path (Get-AuthWireArchivedCycleArea $Life $pair.Rollback.Slot) $pair.Rollback.Slot) 'completion.json'
+   $p.PinFile($stageDone);$p.PinFile($rollbackDone)
+   # ReadAuthWireHistoryArchives has already verified the signed archive and
+   # both completion chains in this pass. Tie the sealed lock to those results.
+   $s=Read-AuthWireStagingJournal $stageDone;$r=Read-AuthWireStagingJournal $rollbackDone
+   if($s.outcome -cne 'staged' -or $r.outcome -cne 'rolled_back' -or $s.job_id -cne $id -or
+      $r.job_id -cne $b.rollback_job_id -or $b.stage_result_sha256 -cne $s.result_body_sha256 -or
+      $b.rollback_result_sha256 -cne $r.result_body_sha256 -or $b.rollback_ack_sha256 -cne $r.ack_sha256 -or
+      $b.sealed_at -lt $r.completed_at -or $b.lock_bytes_sha256 -cne (Get-AuthWireJobHash (Read-AuthWireCandidateBytes $saved 65536))){
+    throw 'STAGE_LOCK_HANDOVER_EVIDENCE_CHANGED'
+   }
+   $active=Join-Path $Root ('gpo-'+$gpo+'.json')
+   if(Test-Path -LiteralPath $active){
+    $p.PinFile($active)
+    if((Read-AuthWireStagingJournal $active).job_id -ceq $id){throw 'STAGE_LOCK_HANDOVER_ACTIVE_OWNER_REMAINS'}
+   }
+   $id
+  }finally{$p.Dispose()}
+ }
+}
+
+function Close-AuthWireRolledBackStageLock {
+ param([string]$Root,[hashtable]$Binding,[Security.Cryptography.RSACng]$Key,
+       [string]$StageId,[string]$RollbackId,[string]$StageResultSha256,[string]$RollbackResultSha256,
+       [string]$LockSha256,[string]$Publisher,[string]$EnrollmentBaseUrl,[string]$Acknowledge)
+ if($Acknowledge -cne 'retain_exact_rolled_back_stage_lock_as_history' -or
+    -not (Test-AuthWireWriteHash $StageResultSha256) -or -not (Test-AuthWireWriteHash $RollbackResultSha256) -or
+    -not (Test-AuthWireWriteHash $LockSha256)){throw 'STAGE_LOCK_HANDOVER_REVIEW_REQUIRED'}
+ Assert-AuthWireStagingWriteJournalLocation $Root $Binding
+ $cycle=Enter-AuthWireWriteCycleLock $Binding;$pins=[AuthWire.Staging.TreeLeaseV1]::new();$owned=$null
+ try{
+  $h=Read-AuthWireLifecycleHistory $Root $Binding $Key
+  $archives=[pscustomobject]@{States=@($h.States|Where-Object {[int]$_.Slot -le $h.ArchivedThrough})}
+  $pair=Resolve-AuthWireArchivedStageRollback $archives $StageId $RollbackId
+  $s=$pair.Stage;$r=$pair.Rollback;$target=$s.Offer.target.scope_target
+  $later=@($h.States|Where-Object {[int]$_.Slot -gt [int]$r.Slot -and
+    (($_.Phase -cne 'unanswered_poll_retired' -and $null -eq $_.Offer) -or
+     ($null -ne $_.Offer -and $_.Offer.job_id -cne '' -and $_.Offer.target.scope_target.gpo_id -ceq $target.gpo_id))})
+  if($later.Count){throw 'STAGE_LOCK_HANDOVER_LATER_WORK_PRESENT'}
+  $stage=Read-AuthWireLifecycleCompletion $Root (Get-AuthWireArchivedCycleArea $h.Life $s.Slot) $s $Binding $Key
+  $rollback=Read-AuthWireLifecycleCompletion $Root (Get-AuthWireArchivedCycleArea $h.Life $r.Slot) $r $Binding $Key
+  if($stage.outcome -cne 'staged' -or $rollback.outcome -cne 'rolled_back' -or
+     $stage.result_body_sha256 -cne $StageResultSha256 -or $rollback.result_body_sha256 -cne $RollbackResultSha256){
+   throw 'STAGE_LOCK_HANDOVER_OUTCOME_CHANGED'
+  }
+  Assert-AuthWireNoActiveStage $Root $StageId;Assert-AuthWireNoActiveRollback $Root $RollbackId
+  $origin=Read-AuthWireRollbackOriginEvidenceAt $r.Offer $Binding $r.Started.release_id $Key $r.Response.received_at
+  $job=Join-Path $Root $StageId;$active=Join-Path $Root ('gpo-'+$target.gpo_id+'.json')
+  $pins.PinAncestors($Root);$pins.PinAncestors($job)
+  foreach($name in @('rolled-back-gpo-lock.json','rolled-back-lock-release.json','released-gpo-lock.json')){
+   if(Test-Path -LiteralPath (Join-Path $job $name)){throw 'STAGE_LOCK_HANDOVER_ALREADY_STARTED'}
+  }
+  Add-AuthWireStagingGpoPins $pins $origin.Intent.gpo_root $origin.Intent.gpo_root
+  Add-AuthWireStagingGpoPins $pins ([IO.Path]::Combine($origin.Intent.gpo_root,'Machine')) $origin.Intent.gpo_root
+  $fresh=Get-AuthWireCombinedStagingPreview $target $Binding $Publisher $EnrollmentBaseUrl
+  $p=$fresh.Preview;$now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  if($p.baseline_inventory_sha256 -cne $origin.Intent.baseline_sha256 -or $p.relative_destination -cne $origin.Intent.relative_destination -or
+     $p.gpo_id -cne $target.gpo_id -or $p.manifest_sha256 -cne $target.manifest_sha256 -or $p.checked_at -gt $now -or
+     $p.expires_at -le $now){throw 'STAGE_LOCK_HANDOVER_BASELINE_CHANGED'}
+  $owned=[AuthWire.Staging.TreeLeaseV1]::OwnedLockFile($active)
+  $raw=$owned.ReadOwnedBytes('lock');$lock=ConvertFrom-AuthWireCandidateJson $raw
+  Assert-AuthWireCandidateFields $lock @('format','job_id','intent_sha256')
+  if($lock.format -cne 'AuthWireWriteGpoLockV1' -or $lock.job_id -cne $StageId -or
+     $lock.intent_sha256 -cne $s.Offer.intent_sha256 -or (Get-AuthWireWriteHash $lock) -cne $LockSha256){
+   throw 'STAGE_LOCK_HANDOVER_ACTIVE_OWNER_CHANGED'
+  }
+  $body=[pscustomobject]@{format='AuthWireRolledBackStageLockReleaseV1';binding_scope=(Get-AuthWireJobScope $Binding);gpo_id=$target.gpo_id;
+    stage_job_id=$StageId;rollback_job_id=$RollbackId;stage_intent_sha256=$s.Offer.intent_sha256;stage_result_sha256=$StageResultSha256;
+    rollback_result_sha256=$RollbackResultSha256;rollback_ack_sha256=$rollback.ack_sha256;lock_bytes_sha256=(Get-AuthWireJobHash $raw);
+    baseline_sha256=$p.baseline_inventory_sha256;sealed_at=$now}
+  $signature=$Key.SignData((Get-AuthWireRolledBackLockFrame $body),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+  Write-AuthWireHistoryBytes (Join-Path $job 'rolled-back-gpo-lock.json') $raw
+  Write-AuthWireStagingJournal (Join-Path $job 'rolled-back-lock-release.json') ([pscustomobject]@{Body=$body;Signature=[Convert]::ToBase64String($signature)})
+  $start=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds();$ticks=[Diagnostics.Stopwatch]::GetTimestamp()
+  $owned.DeleteOwnedTreeBefore([long][Math]::Min($start+30,$p.expires_at),$start,$ticks)
+  $owned.Dispose();$owned=$null
+  return [pscustomobject]@{Status='rolled_back_stage_lock_retained_as_history';StageId=$StageId;RollbackId=$RollbackId;
+    HistoricalBytesSha256=$body.lock_bytes_sha256;CanStage=$false;CanApplyGpo=$false}
+ }finally{
+  if($owned){$owned.Dispose()};$pins.Dispose();$cycle.ReleaseMutex();$cycle.Dispose()
+ }
 }
 
 # Explicit local retirement of an expired POLL with no saved reply. This is not
@@ -1060,7 +1188,7 @@ function Get-AuthWireRollbackRetirementState([string]$Root,[string]$JobId,[hasht
  foreach($f in Get-ChildItem -LiteralPath $stage -File){$Pins.PinFile($f.FullName)}
  $engine=Join-Path $Root $saved.Reservation.stage_operation_id;$Pins.PinAncestors($engine)
  foreach($f in Get-ChildItem -LiteralPath $engine -File){$Pins.PinFile($f.FullName)}
- $gpoLock=Join-Path $Root ('gpo-'+$state.Offer.target.scope_target.gpo_id+'.json');$Pins.PinFile($gpoLock)
+ $gpoLock=Get-AuthWireHistoricalWriteLockPath $Root $state.Offer.target.stage_receipt.stage_job_id $state.Offer.target.scope_target.gpo_id;$Pins.PinFile($gpoLock)
  $origin=Read-AuthWireRollbackOriginEvidenceAt $state.Offer $Binding $state.Started.release_id $Key $state.Response.received_at
  if(-not $Historical){
   if([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $state.Offer.expires_at){throw 'ROLLBACK_RETIRE_OFFER_NOT_EXPIRED'}
@@ -1246,7 +1374,7 @@ function Get-AuthWireConsumedRollbackRetirementState([string]$Root,[string]$JobI
  $a=$original.Authorization;$origin=$a.Origin
  $Pins.PinFile((Get-AuthWireRollbackReservationPath $Root $origin.StageJobId $JobId))
  $Pins.PinFile((Get-AuthWireRollbackReservationPath $Root $origin.StageJobId))
- $gpoLock=Join-Path $Root ('gpo-'+$state.Offer.target.scope_target.gpo_id+'.json');$Pins.PinFile($gpoLock)
+ $gpoLock=Get-AuthWireHistoricalWriteLockPath $Root $state.Offer.target.stage_receipt.stage_job_id $state.Offer.target.scope_target.gpo_id;$Pins.PinFile($gpoLock)
  foreach($dir in @((Join-Path $Root $origin.StageJobId),(Join-Path $Root $origin.FilesystemOperationId))){$Pins.PinAncestors($dir);foreach($f in Get-ChildItem -LiteralPath $dir -File){$Pins.PinFile($f.FullName)}}
  $box=Read-AuthWireRollbackResultOutbox $Root $JobId $Binding $state.Started.release_id $Key
  if($box.body.outcome -cne 'requires_review' -or $box.body.reason -cne 'OUTCOME_UNKNOWN' -or $box.body.filesystem_effects -cne 'unconfirmed' -or $box.body.authorization_id -ceq ''){throw 'ROLLBACK_CONSUMED_RESULT_REJECTED'}
@@ -1373,7 +1501,7 @@ function Get-AuthWirePreIntentRollbackState([string]$Root,[string]$JobId,[hashta
     -not (Test-AuthWireWriteInteger $c.consumed_at) -or -not (Test-AuthWireWriteInteger $c.expires_at) -or $c.consumed_at -lt $a.Receipt.received_at -or $c.consumed_at -ge $c.expires_at -or $c.expires_at -ne $a.Receipt.grant.expires_at -or
     $failure.checked_at -lt $c.consumed_at -or $failure.checked_at -gt $done.completed_at){throw 'ROLLBACK_PREINTENT_CONSUMPTION_REJECTED'}
  $Pins.PinFile((Get-AuthWireRollbackReservationPath $Root $origin.StageJobId $JobId));$Pins.PinFile((Get-AuthWireRollbackReservationPath $Root $origin.StageJobId))
- $gpoLock=Join-Path $Root ('gpo-'+$state.Offer.target.scope_target.gpo_id+'.json');$Pins.PinFile($gpoLock)
+ $gpoLock=Get-AuthWireHistoricalWriteLockPath $Root $state.Offer.target.stage_receipt.stage_job_id $state.Offer.target.scope_target.gpo_id;$Pins.PinFile($gpoLock)
  foreach($dir in @((Join-Path $Root $origin.StageJobId),(Join-Path $Root $origin.FilesystemOperationId))){$Pins.PinAncestors($dir);foreach($f in Get-ChildItem -LiteralPath $dir -File){$Pins.PinFile($f.FullName)}}
  $box=Read-AuthWireRollbackResultOutbox $Root $JobId $Binding $state.Started.release_id $Key
  if($box.body.outcome -cne 'requires_review' -or $box.body.reason -cne 'OUTCOME_UNKNOWN' -or $box.body.filesystem_effects -cne 'unconfirmed' -or $box.body.authorization_id -cne $a.Receipt.grant.authorization_id){throw 'ROLLBACK_PREINTENT_RESULT_REJECTED'}
