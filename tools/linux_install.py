@@ -274,7 +274,11 @@ def install_locked(args, files, domain, dc, name, listen):
     try: test_socket.bind((listen, 0))
     finally: test_socket.close()
     with socket.socket() as port:
+        # Match the panel listener so a closed HTTPS connection in TIME_WAIT
+        # does not prevent retrying a rolled-back installation.
+        port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         port.bind((listen, 8765))
+        port.listen(1)
     for lookup in (pwd.getpwnam, grp.getgrnam):
         try:
             lookup(ACCOUNT)
