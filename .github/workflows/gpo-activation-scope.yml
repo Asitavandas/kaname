@@ -1,0 +1,21 @@
+name: AuthWire GPO activation scope
+on:
+  pull_request:
+    paths:
+      - 'windows/connector/GpoActivationScope.ps1'
+      - 'windows/connector/Read-AuthWireGpoActivationScope.ps1'
+      - 'tools/gpo_activation_scope_windows_check.ps1'
+      - '.github/workflows/gpo-activation-scope.yml'
+permissions:
+  contents: read
+jobs:
+  native-scope:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Mixed containers, inheritance, drift, bounded scope and actual CNG proof
+        shell: powershell
+        run: tools/gpo_activation_scope_windows_check.ps1
