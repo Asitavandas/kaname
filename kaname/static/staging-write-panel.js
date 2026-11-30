@@ -17,8 +17,39 @@
  function feedback(box,text){let n=box.querySelector('[data-filesystem-feedback]');if(!n){n=depNode('p');n.dataset.filesystemFeedback='';n.setAttribute('role','status');box.append(n);}n.textContent=text;}
  function button(text,fn,unavailable=false){const b=depNode('button',text);b.type='button';b.dataset.filesystemAction='';b.dataset.unavailable=String(unavailable);b.addEventListener('click',fn);return b;}
  function still(g,t){return authGeneration===g&&ticket===t&&candidateAccess(true);}
+ function renderActivationReview(box,status){
+  const a=status.gpo_activation_review;
+  if(!a||a.format!=='AuthWireGpoActivationReviewV1'||a.enabled!==true||a.can_apply_gpo!==false||
+     a.can_rollback_activation!==false)return;
+  const text={
+   stage_required:'Etkinleştirme incelemesi için hazırlanmış ve geri alınmamış bir paket gerekiyor.',
+   stage_conflict:'Bu GPO için birden fazla hazırlama kaydı var. Önce paket kapsamını inceleyin.',
+   staging_attention_required:'Bu GPO için devam eden veya inceleme bekleyen bir dosya işlemi var.',
+   package_scope_changed:'Paket veya hedef kapsamı değişti. Güncel paket hazırlığı gerekiyor.',
+   writer_unavailable:'Paket incelemesi için Connector bağlantısının güncellenmesi gerekiyor.'
+  };
+  const group=depNode('div');group.dataset.gpoActivationReview='';
+  group.append(depNode('strong','GPO etkinleştirme incelemesi'));
+  if(Object.hasOwn(text,a.state)){
+   if(a.review!==null||a.review_sha256!==null)return;
+   group.append(depNode('p',text[a.state]));
+  }else if(a.state==='package_review_available'){
+   const p=a.review;
+   if(!p||p.format!=='AuthWireGpoActivationPackageReviewV1'||p.revision!==status.revision||
+      p.gpo_id!==status.panel_workflow.gpo_id||!guid.test(p.candidate_id)||!guid.test(p.stage_job_id)||
+      !status.panel_workflow.rollback_targets.some(t=>t.stage_job_id===p.stage_job_id&&t.candidate_id===p.candidate_id)||
+      !Number.isSafeInteger(p.plan_version)||p.plan_version<1||!Number.isSafeInteger(p.target_count)||
+      p.target_count<1||p.target_count>512||!hash.test(p.manifest_sha256)||!hash.test(a.review_sha256))return;
+   group.append(depNode('p','Paket sürümü '+p.plan_version+' · Hazırlama kapsamındaki bilgisayar: '+p.target_count),
+                depNode('p','Paket özeti: '+p.manifest_sha256),
+                depNode('p','Hazırlama görevi: '+p.stage_job_id),
+                depNode('p','GPO bağlantısı ve uç kapsamı ayrıca doğrulanmalı. Uygulama ve geri alma kapalı.'));
+  }else return;
+  box.append(group);
+ }
  function render(box,status,rows){
   if(!accepts(status))return;
+  renderActivationReview(box,status);
   if(pending&&pending.generation!==authGeneration)pending=null;
   if(pending){
    const p=pending,found=status.jobs.find(j=>j.id===p.intent.job_id&&j.operation===p.intent.operation);

@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from kaname.staging_write_jobs import StagingWriteJobs, ROLLBACK
 from kaname.connector_jobs import JobError
-from kaname.staging_write_panel import describe
+from kaname.connector_registry import digest
+from kaname.staging_write_panel import describe, describe_workflows
 from . import test_staging_write_jobs as ledger_fixtures
 
 
@@ -30,6 +31,24 @@ class PanelProjectionTests(unittest.TestCase):
 
     def view(self):
         return describe(self.f.jobs, self.f.jobs.status(), self.gpo)
+
+    def activation(self):
+        return describe_workflows(self.f.jobs, self.f.jobs.status(), self.gpo)['gpo_activation_review']
+
+    def test_activation_review_binds_current_package_stage_and_scope(self):
+        self.assertEqual('stage_required', self.activation()['state'])
+        staged, _, _ = self.f.finish_stage()
+        a = self.activation()
+        self.assertEqual('package_review_available', a['state'])
+        self.assertEqual(staged['job_id'], a['review']['stage_job_id'])
+        self.assertEqual(self.gpo, a['review']['gpo_id'])
+        self.assertEqual(digest(a['review']), a['review_sha256'])
+        self.assertFalse(a['can_apply_gpo'])
+        self.assertFalse(a['can_rollback_activation'])
+        with patch.object(self.f.jobs.previews, '_target', return_value={}):
+            self.assertEqual('package_scope_changed', self.activation()['state'])
+        self.f.now += 90
+        self.assertEqual('writer_unavailable', self.activation()['state'])
 
     def test_default_and_mismatched_server_scope_remain_closed(self):
         for pilot in (None, str(uuid.uuid4())):
@@ -66,10 +85,14 @@ class PanelProjectionTests(unittest.TestCase):
     def test_successful_separate_rollback_removes_old_stage_action(self):
         stage, _, _ = self.f.finish_stage()
         self.f.enqueue(self.f.value(ROLLBACK, stage['job_id']))
+        a = self.activation()
+        self.assertEqual('staging_attention_required', a['state'])
+        self.assertIsNone(a['review'])
         offer = self.f.jobs.poll(self.f.proof())
         auth = self.f.authorize(offer)
         self.f.jobs.complete(self.f.proof('RESULT', self.f.result(offer, auth)))
         self.assertEqual([], self.view()['rollback_targets'])
+        self.assertEqual('stage_required', self.activation()['state'])
 
     def test_unknown_stage_never_becomes_rollback_action(self):
         offer = self.f.offer()
