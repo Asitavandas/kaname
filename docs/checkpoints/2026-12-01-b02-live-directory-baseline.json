@@ -1,0 +1,76 @@
+{
+  "item": "B02",
+  "measured_date": "2026-12-01",
+  "scope": "Installed Linux LDAP reader against the configured pilot AD and two overlapping lookups on a separate LiveDirectory instance using a real AD account",
+  "measurement": {
+    "catalog_counts": {
+      "computers": 7,
+      "groups": 57,
+      "memberships": 84,
+      "users": 27
+    },
+    "catalog_ms": 134.4,
+    "first": {
+      "ms": 124.3,
+      "status": "found"
+    },
+    "next_after_release": {
+      "ms": 124.5,
+      "status": "found"
+    },
+    "revision_unchanged": true,
+    "second_while_first_in_progress": {
+      "ms": 0,
+      "status": "directory_unavailable"
+    },
+    "serial": [
+      {
+        "ms": 126.1,
+        "status": "found"
+      },
+      {
+        "ms": 126.7,
+        "status": "found"
+      },
+      {
+        "ms": 126.8,
+        "status": "found"
+      },
+      {
+        "ms": 129.9,
+        "status": "found"
+      },
+      {
+        "ms": 132.4,
+        "status": "found"
+      },
+      {
+        "ms": 137.1,
+        "status": "found"
+      },
+      {
+        "ms": 124.2,
+        "status": "found"
+      },
+      {
+        "ms": 144.4,
+        "status": "found"
+      }
+    ],
+    "serial_median_ms": 128.3,
+    "source_sha256": "6f8b92c698a1a9ce32b0194798cf34ea5df3d030ea9182b8027f7b076feaee5d",
+    "status": "catalog_ok",
+    "transport": "kerberos-sign-seal"
+  },
+  "services": {
+    "restarted": false,
+    "panel": "active",
+    "radius": "active"
+  },
+  "acceptance": {
+    "pilot_catalog_baseline": "verified",
+    "pilot_app_concurrency_behavior": "verified",
+    "full_capacity": "open",
+    "single_service_account_migration": "open"
+  }
+}
