@@ -72,5 +72,28 @@
     "pilot_app_concurrency_behavior": "verified",
     "full_capacity": "open",
     "single_service_account_migration": "open"
+  },
+  "native_radius_followup": {
+    "mode": "normal mode with worker threads, private localhost listener using the installed binary",
+    "module_sha256": "00f7b9fec04ddfd6abd3e32ea9c96fe4966ac3309a00ce0225c6c57716a147bb",
+    "upstream_version": "FreeRADIUS 3.2.10",
+    "upstream_source": "https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/src/modules/rlm_python3/rlm_python3.c#L1426-L1434",
+    "observation": {
+      "authenticated_radius_codes": [
+        2,
+        2
+      ],
+      "loopback_only": true,
+      "second_entered_shared_callback_after_release": true,
+      "second_entered_shared_callback_before_release": false,
+      "second_reached_ingress_while_first_held": true
+    },
+    "conclusion": "The earlier immediate rejection was measured on a standalone Python provider. The installed FreeRADIUS module serializes calls to a shared Python callback before entering application code.",
+    "application_queue_draft": {
+      "pr": 188,
+      "state": "closed_unmerged",
+      "deployed": false
+    },
+    "next_capacity_check": "Measure the end-to-end latency and timeouts during a representative overlap through native EAP-TLS and real AD."
   }
 }
