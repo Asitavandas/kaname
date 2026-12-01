@@ -201,5 +201,186 @@
     "panel_restarted": false,
     "test_material_removed": true,
     "acceptance": "Representative overlap passed through four concurrent EAP-TLS sessions. Broad field capacity acceptance remains open."
+  },
+  "native_eap_tls_distinct_ad_bindings": {
+    "scope": "Private localhost FreeRADIUS listener in normal mode, three existing authorized pilot AD computer accounts, paired to three short-lived fixture certificates. Reads use the actual pilot AD and copied pilot policy with NAS scope limited to localhost.",
+    "preflight": "Three known pilot computer accounts evaluated against the existing wired pilot policy using live AD.",
+    "phases": [
+      {
+        "callback_reasons": [
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW"
+        ],
+        "complete": true,
+        "ldap_reads_ms": [
+          125.1,
+          121.3,
+          123.9,
+          122.2,
+          122.9,
+          122.3
+        ],
+        "overlap": true,
+        "parallel": 6,
+        "serial_callbacks": true,
+        "sessions": [
+          {
+            "challenges": 12,
+            "ms": 420.2,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 289.6,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 548.8,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 808.5,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 162,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 680,
+            "status": "accept"
+          }
+        ],
+        "successful_ad_reads_by_binding": {
+          "2gl13zu": 2,
+          "vv-client01": 2,
+          "vv06": 2
+        }
+      },
+      {
+        "callback_reasons": [
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW"
+        ],
+        "complete": true,
+        "ldap_reads_ms": [
+          128.5,
+          128.5,
+          159.6,
+          131,
+          125.2,
+          125.7,
+          145.9,
+          126.1,
+          121.6,
+          143.4,
+          134.8,
+          129.1
+        ],
+        "overlap": true,
+        "parallel": 12,
+        "serial_callbacks": true,
+        "sessions": [
+          {
+            "challenges": 12,
+            "ms": 4035.1,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 4722,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3482.8,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 4445.5,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3315.1,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3180.4,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3619.5,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 4295.4,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3883.2,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 3750.9,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 4586.1,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 4168.4,
+            "status": "accept"
+          }
+        ],
+        "successful_ad_reads_by_binding": {
+          "2gl13zu": 4,
+          "vv-client01": 4,
+          "vv06": 4
+        }
+      }
+    ],
+    "result": {
+      "distinct_ad_bindings": 3,
+      "distinct_temporary_certificates": 3,
+      "live_revision_unchanged": true,
+      "native_listener": "localhost_only",
+      "package_installed": false,
+      "policy_vlans": [
+        110
+      ],
+      "real_live_ad": true,
+      "status": "passed"
+    },
+    "services_restarted": false,
+    "test_material_removed": true,
+    "acceptance": "Multiple existing pilot AD identities passed the bounded overlap test. Production multi-endpoint capacity and the cause of the increased 12-session latency remain open."
   }
 }
