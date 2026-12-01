@@ -1724,5 +1724,53 @@
       "native_module_restarted": false,
       "test_material_removed": true
     }
+  },
+  "native_eap_tls_request_limit_trace": {
+    "scope": "Live AD and three test certificate bindings, isolated normal-mode localhost listener. Worker settings and session count fixed. Changed only max_requests between runs. Native listener log rejects were correlated with retransmissions by source port and RADIUS packet ID. Warnings are rate-limited and are not a total drop count.",
+    "installed_max_requests": 1024,
+    "steps": [
+      {
+        "max_requests": 128,
+        "concurrent_sessions": 12,
+        "all_authentications_verified": true,
+        "retransmitting_sessions": 9,
+        "longest_ms": 4237.5,
+        "slowest_ldap_ms": 133.8,
+        "native_limit_warning_count": 1,
+        "native_warning_live_requests": [
+          129
+        ],
+        "native_warnings_matching_observed_retransmission": 1
+      },
+      {
+        "max_requests": 1024,
+        "concurrent_sessions": 12,
+        "all_authentications_verified": true,
+        "retransmitting_sessions": 0,
+        "longest_ms": 1707.9,
+        "slowest_ldap_ms": 132.7,
+        "native_limit_warning_count": 0,
+        "native_warning_live_requests": [],
+        "native_warnings_matching_observed_retransmission": 0
+      },
+      {
+        "max_requests": 128,
+        "concurrent_sessions": 12,
+        "all_authentications_verified": true,
+        "retransmitting_sessions": 8,
+        "longest_ms": 4143.1,
+        "slowest_ldap_ms": 148.1,
+        "native_limit_warning_count": 1,
+        "native_warning_live_requests": [
+          129
+        ],
+        "native_warnings_matching_observed_retransmission": 1
+      }
+    ],
+    "stage": "RADIUS receive path drops new packets after admission list reaches its outstanding-request limit, before EAP processing for that packet.",
+    "upstream": "https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/src/main/process.c#L2172-L2187",
+    "acceptance": "Cause of the previous 12-session loopback delay confirmed. Broader end-to-end field capacity remains open.",
+    "live_panel_and_radius_restarted": false,
+    "test_material_removed": true
   }
 }
