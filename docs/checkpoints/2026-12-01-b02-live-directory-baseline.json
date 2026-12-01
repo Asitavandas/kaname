@@ -1772,5 +1772,47 @@
     "acceptance": "Cause of the previous 12-session loopback delay confirmed. Broader end-to-end field capacity remains open.",
     "live_panel_and_radius_restarted": false,
     "test_material_removed": true
+  },
+  "native_eap_tls_larger_bursts": {
+    "scope": "Loopback test with the installed FreeRADIUS binary, real AD and three existing AD computer accounts mapped to three temporary certificates. Thirty-minute or physical endpoint scaling was not part of this check. Isolated worker pool 4 initial and 8 maximum, max_requests and EAP max_sessions copied from the active installed configuration.",
+    "max_requests": 1024,
+    "max_eap_sessions": 1024,
+    "steps": [
+      {
+        "parallel_sessions": 24,
+        "verified_access_accepts": 24,
+        "retransmitting_sessions": 0,
+        "request_limit_warnings": 0,
+        "end_to_end_ms": {
+          "min": 274.4,
+          "p50": 1896.7,
+          "p95": 3395,
+          "max": 3528.5
+        },
+        "slowest_live_ldap_ms": 195.7,
+        "slowest_final_radius_roundtrip_ms": 1890.1,
+        "ldap_reads": 24
+      },
+      {
+        "parallel_sessions": 48,
+        "verified_access_accepts": 48,
+        "retransmitting_sessions": 0,
+        "request_limit_warnings": 0,
+        "end_to_end_ms": {
+          "min": 382.8,
+          "p50": 3431.7,
+          "p95": 6396,
+          "max": 6682.6
+        },
+        "slowest_live_ldap_ms": 166.9,
+        "slowest_final_radius_roundtrip_ms": 2658.8,
+        "ldap_reads": 48
+      }
+    ],
+    "expected_vlan": 110,
+    "live_services_restarted": false,
+    "live_state_revision_unchanged": true,
+    "test_material_removed": true,
+    "acceptance": "No initial retry or timeout observed through the planned 48-session burst. Larger and real field endpoint capacity remains open."
   }
 }
