@@ -1,0 +1,75 @@
+{
+  "item": "B01",
+  "observed_at": "2026-12-01T14:21:31.171770+03:00",
+  "scope": "Retrospective observation of the current live panel service invocation, aggregate administrator audit, and authenticated TLS transport checks from Linux and the available Windows pilot endpoint.",
+  "service": {
+    "started_at": "2026-11-26T06:33:55+03:00",
+    "elapsed_hours_floor": 127,
+    "automatic_restarts": 0,
+    "panel_pid_unchanged": true,
+    "radius_pid_unchanged": true
+  },
+  "audit": {
+    "successful_logins": 4,
+    "login_dates": {
+      "2026-11-26": 1,
+      "2026-11-29": 1,
+      "2026-11-30": 1,
+      "2026-12-01": 1
+    },
+    "distinct_admin_identities": 1,
+    "other_audited_admin_actions": 0
+  },
+  "journal": {
+    "entries": 7581,
+    "dates_covered": [
+      "2026-11-26",
+      "2026-11-29",
+      "2026-11-30",
+      "2026-12-01"
+    ],
+    "structured_panel_database_errors": {},
+    "tls_alerts": {
+      "SSL:SSLV3_ALERT_CERTIFICATE_UNKNOWN": 305
+    },
+    "source_peers_with_visible_headers": [
+      223,
+      35
+    ],
+    "visible_peer_headers_matching_windows_test_endpoint": false
+  },
+  "https": {
+    "linux": [
+      {
+        "endpoint": "/",
+        "status": 200,
+        "tls_verified": true
+      },
+      {
+        "endpoint": "/api/auth/session",
+        "status": 401,
+        "tls_verified": true
+      },
+      {
+        "endpoint": "/api/dashboard",
+        "status": 401,
+        "tls_verified": true
+      },
+      {
+        "endpoint": "/api/pki/certificates",
+        "status": 401,
+        "tls_verified": true
+      }
+    ],
+    "windows_vv_client01": {
+      "status": 200,
+      "tls_verified": true
+    }
+  },
+  "acceptance": {
+    "service_observation": "verified",
+    "long_authenticated_workflow": "open",
+    "historical_tls_peer_trust_cause": "open",
+    "first_install_rollback_reference": "https://github.com/Asitavandas/kaname/pull/186"
+  }
+}
