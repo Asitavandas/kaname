@@ -42,3 +42,11 @@ observing the installed timer/status; source fixtures alone do not prove that.
 Primary implementation references:
 - https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/raddb/mods-available/eap
 - https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/src/main/tls.c
+
+## Published root CRL in application authorization
+
+The RADIUS callback checks any published root CRL in the certificate binding
+transaction. A stale or invalid published CRL, or a CRL that revokes the active
+issuer, denies access. The post-directory binding check reads it again. Existing
+installations without a published root CRL keep their previous behavior. This
+check runs independently of native OpenSSL CA directory refresh.
