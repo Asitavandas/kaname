@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from kaname.operations import Operations
 from kaname.policy import Decision
+from kaname import radius_adapter
 from kaname.radius_adapter import client_context, decision_for_pairs, scalar
 from kaname.store import Store
 from kaname.pki import PKIService
@@ -79,6 +80,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual('192.0.2.2', observed['nas_ip'])
         self.assertEqual('wireless', observed['access_type'])
         self.assertEqual('12ab', observed['serial'])
+
+    def test_installed_radius_decisions_share_directory_admission(self):
+        state = Path(self.temp.name)
+        pairs = [('Packet-Src-IP-Address', '192.0.2.2'), ('TLS-Client-Cert-Serial', '12ab')]
+        with patch.object(radius_adapter, 'STATE', state), \
+             patch.object(radius_adapter, 'TLSAuthorization') as service:
+            decision_for_pairs(pairs, state=state)
+            decision_for_pairs(pairs, state=state)
+        first, second = [call.kwargs['directory'] for call in service.call_args_list]
+        self.assertIsNot(first, second)
+        self.assertIs(first.admission, second.admission)
+        self.assertIs(first.admission, radius_adapter._DIRECTORY_ADMISSION)
 
 
 @unittest.skipUnless(os.name == 'posix', 'POSIX identity switching')

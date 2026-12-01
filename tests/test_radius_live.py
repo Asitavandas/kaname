@@ -3,9 +3,11 @@ import importlib.util
 import json
 import os
 import tempfile
+import threading
 import types
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -20,7 +22,7 @@ from kaname.directory_linux_helper import Reader
 from kaname.operations import Operations
 from kaname.radius import (CertificateBinding, CertificateReference, CurrentDirectoryAccount,
                           DirectoryUnavailable, TLSAuthorization)
-from kaname.radius_directory import LiveDirectory
+from kaname.radius_directory import DirectoryAdmission, LiveDirectory
 from kaname.radius_registry import CertificateRegistry
 from kaname.store import Store
 from .helpers import config, policy
@@ -144,7 +146,7 @@ class LiveProviderTests(unittest.TestCase):
             self.assertIsNone(service.lookup(DOMAIN, GUID))
         self.assertEqual(3, len(passwords))
 
-    def test_busy_wrong_domain_bad_result_and_concurrent_config_fail_closed(self):
+    def test_wrong_domain_bad_result_and_concurrent_config_fail_closed(self):
         def changing(*args):
             current = self.store.snapshot()
             self.store.save(current['revision'], config=current['config'])
@@ -154,9 +156,43 @@ class LiveProviderTests(unittest.TestCase):
         reader = lambda *args: self.fail('Must not authenticate')
         service = LiveDirectory(self.operations, reader=reader)
         with self.assertRaises(DirectoryUnavailable): service.lookup('other.example', GUID)
-        service.lock.acquire()
-        with self.assertRaises(DirectoryUnavailable): service.lookup(DOMAIN, GUID)
-        service.lock.release()
+
+    def test_waiting_for_a_slow_lookup_times_out_without_reading_ad(self):
+        admission = DirectoryAdmission(wait_seconds=0.01)
+        reader = lambda *args: self.fail('Timed-out request must not authenticate')
+        service = LiveDirectory(self.operations, reader=reader, admission=admission)
+        with admission.slot():
+            with self.assertRaises(DirectoryUnavailable):
+                service.lookup(DOMAIN, GUID)
+        with admission.slot():
+            pass
+
+    def test_one_waits_for_fresh_lookup_and_extra_request_fails_closed(self):
+        admission = DirectoryAdmission(wait_seconds=3)
+        entered, waiting, release = threading.Event(), threading.Event(), threading.Event()
+        def first_reader(*args):
+            entered.set()
+            self.assertTrue(release.wait(3))
+            return live_account()
+        first = LiveDirectory(self.operations, reader=first_reader, admission=admission)
+        second = LiveDirectory(self.operations, reader=lambda *args: None, admission=admission)
+        original_wait_for = admission._condition.wait_for
+        def observe_wait(*args):
+            waiting.set()
+            return original_wait_for(*args)
+        with patch.object(admission._condition, 'wait_for', side_effect=observe_wait), \
+             ThreadPoolExecutor(max_workers=2) as executor:
+            a = executor.submit(first.lookup, DOMAIN, GUID)
+            try:
+                self.assertTrue(entered.wait(3))
+                b = executor.submit(second.lookup, DOMAIN, GUID)
+                self.assertTrue(waiting.wait(3))
+                with self.assertRaises(DirectoryUnavailable):
+                    first.lookup(DOMAIN, GUID)
+            finally:
+                release.set()
+            self.assertEqual(live_account(), a.result(timeout=3))
+            self.assertIsNone(b.result(timeout=3))
 
     def test_credential_rejection_pause_survives_new_provider_and_save_clears(self):
         calls = []
@@ -169,12 +205,13 @@ class LiveProviderTests(unittest.TestCase):
         self.operations.save_directory(self.store.snapshot()['revision'], connection() | {'search_base': '', 'sync_minutes': 15, 'check_minutes': 5, 'automatic_sync': False})
         self.assertEqual(live_account(), LiveDirectory(self.operations, reader=lambda *args: live_account()).lookup(DOMAIN, GUID))
 
-    def test_timeout_rejects_and_credentials_are_cleared(self):
+    def test_timeout_pauses_new_providers_and_credentials_are_cleared(self):
         seen = []
         def failing(credentials, *_):
             seen.append(credentials); raise DirectoryError('AD_TIMEOUT')
-        service = LiveDirectory(self.operations, reader=failing)
+        admission = DirectoryAdmission()
         for _ in range(2):
+            service = LiveDirectory(self.operations, reader=failing, admission=admission)
             with self.assertRaises(DirectoryUnavailable): service.lookup(DOMAIN, GUID)
         self.assertEqual(1, len(seen))
         self.assertEqual('', seen[0]['password'])

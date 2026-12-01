@@ -12,12 +12,13 @@ from cryptography.hazmat.primitives import hashes
 from .operations import Operations
 from .policy import Decision
 from .radius import CertificateReference, TLSAuthorization, freeradius_result
-from .radius_directory import LiveDirectory
+from .radius_directory import DirectoryAdmission, LiveDirectory
 from .radius_registry import CertificateRegistry
 from .store import Store
 
 
 STATE = Path('/var/lib/kaname-lab')
+_DIRECTORY_ADMISSION = DirectoryAdmission()
 
 
 def scalar(pairs, name):
@@ -50,16 +51,21 @@ def client_context(operations, source_ip):
     return matches[0]['access_type']
 
 
-def decision_for_pairs(pairs, *, state=STATE, directory_factory=LiveDirectory):
+def decision_for_pairs(pairs, *, state=STATE, directory_factory=None):
     store = Store(state)
     operations = Operations(store)
     source_ip = scalar(pairs, 'Packet-Src-IP-Address')
     access_type = client_context(operations, source_ip)
     reference = CertificateReference(issuer_sha256(store), scalar(pairs, 'TLS-Client-Cert-Serial'))
+    if directory_factory is None:
+        admission = _DIRECTORY_ADMISSION if store.root == STATE else None
+        directory = LiveDirectory(operations, admission=admission)
+    else:
+        directory = directory_factory(operations)
     service = TLSAuthorization(
         store.snapshot()['policies'],
         registry=CertificateRegistry(store),
-        directory=directory_factory(operations),
+        directory=directory,
     )
     return service.authorize(reference, nas_ip=source_ip, access_type=access_type)
 

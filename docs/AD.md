@@ -41,3 +41,11 @@ Domain-scope kaynakları:
 Test connectivity yalnız DNS ve izin verilen DC IP’lerinde TCP 389 erişimini kontrol eder; parola kullanmaz. Test user credentials Kerberos korumalı bağlantıyı ve formda verilen OU kapsamının varlığını doğrular; kayıtlı kataloğu değiştirmez. Boş parola yalnız aynı kayıtlı sunucu ve kullanıcı için saklanan parolayı kullanır. Her iki işlem directory.connection Write yetkisi ve normal panel CSRF doğrulaması gerektirir. Şimdi eşitle kayıtlı kapsamı kullanır; form değişikliği önce kaydedilmelidir.
 
 0.12.1 LDAP Servers ve çoklu OU düzenlemesi Linux paneli içindir. Mevcut Windows panel okuyucusu ve kurulumu korunur; otomatik Windows işleri duraklatılmıştır.
+
+## RADIUS canlı AD sorgu sınırı
+
+Üretim adaptörü, RADIUS süreci başına bir canlı AD sorgusu çalıştırır. Bir ek
+istek en fazla 500 ms sıra bekler. Sıra doluysa veya bekleme süresi aşılırsa
+istek `DIRECTORY_UNAVAILABLE` ile reddedilir. Sırası gelen istek AD'den güncel
+kimlik ve üyelik bilgilerini okur. AD hatasından sonra 10 saniyelik ara aynı
+süreçteki sonraki isteklere de uygulanır.

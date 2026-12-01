@@ -1,7 +1,8 @@
 """Live authorization provider. No UI catalog fallback or positive cache."""
+from contextlib import contextmanager
+import sqlite3
 import threading
 import time
-import sqlite3
 
 from .directory import DirectoryError
 from .directory_linux import lookup_linux_account
@@ -10,25 +11,53 @@ from .radius import CurrentDirectoryAccount, DirectoryUnavailable, object_id
 from .vault import VaultError
 
 
-class LiveDirectory:
-    def __init__(self, operations, *, reader=lookup_linux_account):
-        self.operations, self.reader = operations, reader
-        # Lab bound: one expensive tokenGroups/GSSAPI lookup at a time.
-        # Busy requests reject; no unbounded queue and no cached allow.
-        self.lock = threading.Lock()
+class DirectoryAdmission:
+    def __init__(self, *, wait_seconds=0.5):
+        self._condition = threading.Condition()
+        self._active = False
+        self._waiting = False
+        self._wait_seconds = wait_seconds
         self.retry_after = 0.0
 
+    @contextmanager
+    def slot(self):
+        with self._condition:
+            if self._waiting:
+                raise DirectoryUnavailable()
+            if self._active:
+                self._waiting = True
+                try:
+                    if not self._condition.wait_for(lambda: not self._active, self._wait_seconds):
+                        raise DirectoryUnavailable()
+                finally:
+                    self._waiting = False
+            self._active = True
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active = False
+                self._condition.notify()
+
+
+class LiveDirectory:
+    def __init__(self, operations, *, reader=lookup_linux_account, admission=None):
+        self.operations, self.reader = operations, reader
+        self.admission = admission if admission is not None else DirectoryAdmission()
+
     def lookup(self, domain, guid):
+        with self.admission.slot():
+            return self._lookup(domain, guid)
+
+    def _lookup(self, domain, guid):
         connection = None
-        if not self.lock.acquire(blocking=False):
-            raise DirectoryUnavailable()
         try:
             object_id(guid)
             if domain != dns_name(domain):
                 raise DirectoryUnavailable()
             current = self.operations.store.snapshot()
             config = current['config']
-            if not config or config['ad_domain'] != domain or time.monotonic() < self.retry_after:
+            if not config or config['ad_domain'] != domain or time.monotonic() < self.admission.retry_after:
                 raise DirectoryUnavailable()
             health = self.operations.health()
             if health.get('error') == 'AD_CREDENTIALS_REJECTED':
@@ -46,7 +75,7 @@ class LiveDirectory:
                 raise DirectoryUnavailable()
             return account
         except DirectoryError as error:
-            self.retry_after = time.monotonic() + 10
+            self.admission.retry_after = time.monotonic() + 10
             # Persist credential rejection across panel/adapter restarts; saving
             # corrected credentials in the existing panel clears this pause.
             if error.code == 'AD_CREDENTIALS_REJECTED':
@@ -60,4 +89,3 @@ class LiveDirectory:
         finally:
             if connection is not None:
                 connection['password'] = ''
-            self.lock.release()
