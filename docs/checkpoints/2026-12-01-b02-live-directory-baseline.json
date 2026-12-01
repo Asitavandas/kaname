@@ -95,5 +95,111 @@
       "deployed": false
     },
     "next_capacity_check": "Measure the end-to-end latency and timeouts during a representative overlap through native EAP-TLS and real AD."
+  },
+  "native_eap_tls_live_ad": {
+    "scope": "Isolated normal-mode FreeRADIUS localhost listener with real Kerberos-protected LDAP and the installed policy authorization path. Temporary PKI and certificate binding for one pilot AD computer. Only the pilot policy's NAS condition was adapted to loopback.",
+    "supplicant_package": "eapoltest 2:2.10-21ubuntu0.4",
+    "authenticated_radius_responses": true,
+    "phases": [
+      {
+        "callback_reasons": [
+          "POLICY_ALLOW"
+        ],
+        "complete": true,
+        "ldap_reads_ms": [
+          139.1
+        ],
+        "overlap": false,
+        "parallel": 1,
+        "serial_callbacks": true,
+        "sessions": [
+          {
+            "challenges": 12,
+            "ms": 174.6,
+            "status": "accept"
+          }
+        ]
+      },
+      {
+        "callback_reasons": [
+          "POLICY_ALLOW",
+          "POLICY_ALLOW"
+        ],
+        "complete": true,
+        "ldap_reads_ms": [
+          126.8,
+          124.5
+        ],
+        "overlap": true,
+        "parallel": 2,
+        "serial_callbacks": true,
+        "sessions": [
+          {
+            "challenges": 12,
+            "ms": 152.7,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 283.7,
+            "status": "accept"
+          }
+        ]
+      },
+      {
+        "callback_reasons": [
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW",
+          "POLICY_ALLOW"
+        ],
+        "complete": true,
+        "ldap_reads_ms": [
+          125.1,
+          130.7,
+          127.9,
+          151.4
+        ],
+        "overlap": true,
+        "parallel": 4,
+        "serial_callbacks": true,
+        "sessions": [
+          {
+            "challenges": 12,
+            "ms": 296.3,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 158.1,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 590.7,
+            "status": "accept"
+          },
+          {
+            "challenges": 12,
+            "ms": 432,
+            "status": "accept"
+          }
+        ]
+      }
+    ],
+    "result": {
+      "live_revision_unchanged": true,
+      "native_listener": "localhost_only",
+      "package_installed": false,
+      "policy_vlans": [
+        110
+      ],
+      "real_live_ad": true,
+      "status": "passed"
+    },
+    "native_service_restarted": false,
+    "panel_restarted": false,
+    "test_material_removed": true,
+    "acceptance": "Representative overlap passed through four concurrent EAP-TLS sessions. Broad field capacity acceptance remains open."
   }
 }
