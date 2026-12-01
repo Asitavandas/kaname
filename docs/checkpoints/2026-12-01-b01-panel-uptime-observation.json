@@ -71,5 +71,38 @@
     "long_authenticated_workflow": "open",
     "historical_tls_peer_trust_cause": "open",
     "first_install_rollback_reference": "https://github.com/Asitavandas/kaname/pull/186"
+  },
+  "isolated_authenticated_browser_workflow": {
+    "observed_date": "2026-12-01",
+    "scope": "Installed AuthWire version with disposable state on HTTPS loopback and Chrome for Testing. Authenticated navigation and API responses verified for dashboard, certificate listing and administrator management. One disposable read-only administrator profile was added through the UI near absolute expiry.",
+    "browser": {
+      "passed": true,
+      "steps": [
+        "https_login_secure_cookie",
+        "real_clock_session_touch_and_reload",
+        "same_cookie_and_authenticated_profile_write_near_absolute_expiry",
+        "absolute_expiry_401_and_login_form",
+        "relogin_after_absolute_expiry",
+        "idle_expiry_401_and_login_form"
+      ],
+      "realSeconds": 63,
+      "pageErrors": 0,
+      "unexpectedApi5xx": 0,
+      "isolatedServiceControlUnavailable": 15
+    },
+    "application": {
+      "absolute_seconds": 43200,
+      "clock_scope": "only isolated admin module",
+      "idle_seconds": 7200,
+      "production_pids_unchanged": true,
+      "session_touch_seconds": 60,
+      "successful_logins": 2,
+      "temporary_data_removed": true,
+      "temporary_profiles": 1,
+      "version": "0.14.0-dev.52"
+    },
+    "temporary_browser_removed": true,
+    "limitations": "Test waited through the real 60-second touch window. Longer intervals used a controlled clock scoped to the temporary admin module; the installed host clock and live state were untouched. The service-control broker was out of scope on the isolated listener and its known unavailable response was verified. An earlier diagnostic run during rapid repeated refresh observed TLS EOF while the browser closed a request.",
+    "acceptance": "Isolated extended authenticated workflow verified. Long natural session in the live environment and historical peer TLS trust investigation remain open."
   }
 }
