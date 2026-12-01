@@ -382,5 +382,1347 @@
     "services_restarted": false,
     "test_material_removed": true,
     "acceptance": "Multiple existing pilot AD identities passed the bounded overlap test. Production multi-endpoint capacity and the cause of the increased 12-session latency remain open."
+  },
+  "native_eap_tls_timing_breakdown": {
+    "scope": "Installed FreeRADIUS binary in normal mode, private localhost listener, three temporary certificate bindings to existing pilot AD computer accounts. A per-session UDP relay validated authentic RADIUS replies and timed request/response stages. The embedded callback measured each real LDAP lookup. Alternative worker pools and paced client starts were isolated diagnostic controls.",
+    "cases": [
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 197.9,
+            "ldap_ms": [
+              143.5
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 41.8
+          },
+          {
+            "finish_ms": 341.7,
+            "ldap_ms": [
+              136.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 198.5
+          },
+          {
+            "finish_ms": 487.2,
+            "ldap_ms": [
+              139.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 342.1
+          },
+          {
+            "finish_ms": 617,
+            "ldap_ms": [
+              123.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 487.5
+          },
+          {
+            "finish_ms": 745.3,
+            "ldap_ms": [
+              122.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 617.2
+          },
+          {
+            "finish_ms": 885.8,
+            "ldap_ms": [
+              134.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 745.7
+          }
+        ],
+        "case": "test-0-6",
+        "count": 6,
+        "max_workers": 8,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 159.1,
+            "first_request_from_burst_ms": 10.1,
+            "pre_final_request_ms": 40.3,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5.9,
+            "status": "accept",
+            "total_ms": 200.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 297,
+            "first_request_from_burst_ms": 9.8,
+            "pre_final_request_ms": 44.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.8,
+            "status": "accept",
+            "total_ms": 348.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 440,
+            "first_request_from_burst_ms": 8.3,
+            "pre_final_request_ms": 47.7,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5,
+            "status": "accept",
+            "total_ms": 488.6
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 569.5,
+            "first_request_from_burst_ms": 19.3,
+            "pre_final_request_ms": 47.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4,
+            "status": "accept",
+            "total_ms": 618.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 697.6,
+            "first_request_from_burst_ms": 6.8,
+            "pre_final_request_ms": 48.1,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 6.1,
+            "status": "accept",
+            "total_ms": 746.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 836.7,
+            "first_request_from_burst_ms": 13.7,
+            "pre_final_request_ms": 46.9,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5.6,
+            "status": "accept",
+            "total_ms": 884.6
+          }
+        ],
+        "start_workers": 4
+      },
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 252.5,
+            "ldap_ms": [
+              147.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 98.5
+          },
+          {
+            "finish_ms": 387,
+            "ldap_ms": [
+              127.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 252.8
+          },
+          {
+            "finish_ms": 515.2,
+            "ldap_ms": [
+              122.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 387.2
+          },
+          {
+            "finish_ms": 644.5,
+            "ldap_ms": [
+              123.5
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 515.4
+          },
+          {
+            "finish_ms": 780.3,
+            "ldap_ms": [
+              129.9
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 644.8
+          },
+          {
+            "finish_ms": 916.5,
+            "ldap_ms": [
+              130.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 780.5
+          },
+          {
+            "finish_ms": 3247.4,
+            "ldap_ms": [
+              127.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3113.9
+          },
+          {
+            "finish_ms": 3381.9,
+            "ldap_ms": [
+              128.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3247.6
+          },
+          {
+            "finish_ms": 3520,
+            "ldap_ms": [
+              132.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3382.2
+          },
+          {
+            "finish_ms": 3647.6,
+            "ldap_ms": [
+              121.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3520.2
+          },
+          {
+            "finish_ms": 3784.7,
+            "ldap_ms": [
+              130.8
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3647.9
+          },
+          {
+            "finish_ms": 3912.9,
+            "ldap_ms": [
+              122
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3784.9
+          }
+        ],
+        "case": "test-0-12",
+        "count": 12,
+        "max_workers": 8,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 155.1,
+            "first_request_from_burst_ms": 22.2,
+            "pre_final_request_ms": 97.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 11.4,
+            "status": "accept",
+            "total_ms": 253.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 283.5,
+            "first_request_from_burst_ms": 11.6,
+            "pre_final_request_ms": 103.8,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 11.8,
+            "status": "accept",
+            "total_ms": 389.3
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 407.5,
+            "first_request_from_burst_ms": 9.3,
+            "pre_final_request_ms": 108.1,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 6.3,
+            "status": "accept",
+            "total_ms": 516.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 534,
+            "first_request_from_burst_ms": 25.2,
+            "pre_final_request_ms": 110.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 10.4,
+            "status": "accept",
+            "total_ms": 645.6
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 669.5,
+            "first_request_from_burst_ms": 22.4,
+            "pre_final_request_ms": 111,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 8.5,
+            "status": "accept",
+            "total_ms": 781.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 805.3,
+            "first_request_from_burst_ms": 30.8,
+            "pre_final_request_ms": 111,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 3.8,
+            "status": "accept",
+            "total_ms": 917.2
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 134.4,
+            "first_request_from_burst_ms": 29.6,
+            "pre_final_request_ms": 3107.5,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3001.3,
+            "status": "accept",
+            "total_ms": 3243
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3268.7,
+            "first_request_from_burst_ms": 57.4,
+            "pre_final_request_ms": 112.9,
+            "retransmits_ms": [
+              3000.5
+            ],
+            "slowest_challenge_ms": 10.9,
+            "status": "accept",
+            "total_ms": 3382.6
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 405.3,
+            "first_request_from_burst_ms": 43.7,
+            "pre_final_request_ms": 3115.2,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.4,
+            "status": "accept",
+            "total_ms": 3521.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 531.8,
+            "first_request_from_burst_ms": 23.4,
+            "pre_final_request_ms": 3115.9,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.4,
+            "status": "accept",
+            "total_ms": 3648.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 668.1,
+            "first_request_from_burst_ms": 52.1,
+            "pre_final_request_ms": 3116.8,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.5,
+            "status": "accept",
+            "total_ms": 3785.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 795,
+            "first_request_from_burst_ms": 56.4,
+            "pre_final_request_ms": 3118.3,
+            "retransmits_ms": [
+              3001.9
+            ],
+            "slowest_challenge_ms": 3002.1,
+            "status": "accept",
+            "total_ms": 3914.3
+          }
+        ],
+        "start_workers": 4
+      },
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 200.7,
+            "ldap_ms": [
+              125.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 62.9
+          },
+          {
+            "finish_ms": 333.5,
+            "ldap_ms": [
+              126.5
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 201.1
+          },
+          {
+            "finish_ms": 3201.8,
+            "ldap_ms": [
+              127.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3068.5
+          },
+          {
+            "finish_ms": 3329.5,
+            "ldap_ms": [
+              121.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3202.1
+          },
+          {
+            "finish_ms": 3461,
+            "ldap_ms": [
+              125.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3329.8
+          },
+          {
+            "finish_ms": 3589.7,
+            "ldap_ms": [
+              121.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3461.3
+          },
+          {
+            "finish_ms": 3723,
+            "ldap_ms": [
+              127.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3589.9
+          },
+          {
+            "finish_ms": 3853.2,
+            "ldap_ms": [
+              123.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3723.4
+          },
+          {
+            "finish_ms": 4003.1,
+            "ldap_ms": [
+              143.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3853.4
+          },
+          {
+            "finish_ms": 4132.4,
+            "ldap_ms": [
+              123.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 4003.3
+          },
+          {
+            "finish_ms": 4260.1,
+            "ldap_ms": [
+              121.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 4132.6
+          },
+          {
+            "finish_ms": 4387.9,
+            "ldap_ms": [
+              121.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 4260.3
+          }
+        ],
+        "case": "test-1-12",
+        "count": 12,
+        "max_workers": 16,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 139.7,
+            "first_request_from_burst_ms": 7.5,
+            "pre_final_request_ms": 61.5,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.4,
+            "status": "accept",
+            "total_ms": 202.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 266.6,
+            "first_request_from_burst_ms": 5.8,
+            "pre_final_request_ms": 66.1,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 17,
+            "status": "accept",
+            "total_ms": 333.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3134.5,
+            "first_request_from_burst_ms": 19.4,
+            "pre_final_request_ms": 67.3,
+            "retransmits_ms": [
+              3000.1
+            ],
+            "slowest_challenge_ms": 4.8,
+            "status": "accept",
+            "total_ms": 3202.8
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3261.2,
+            "first_request_from_burst_ms": 23.7,
+            "pre_final_request_ms": 68.4,
+            "retransmits_ms": [
+              3002.2
+            ],
+            "slowest_challenge_ms": 3.6,
+            "status": "accept",
+            "total_ms": 3330.6
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3392.9,
+            "first_request_from_burst_ms": 12.5,
+            "pre_final_request_ms": 68.6,
+            "retransmits_ms": [
+              3002.5
+            ],
+            "slowest_challenge_ms": 3.6,
+            "status": "accept",
+            "total_ms": 3462.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 518.6,
+            "first_request_from_burst_ms": 26.9,
+            "pre_final_request_ms": 3071.4,
+            "retransmits_ms": [
+              3000.6
+            ],
+            "slowest_challenge_ms": 3001.8,
+            "status": "accept",
+            "total_ms": 3591
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 651.7,
+            "first_request_from_burst_ms": 24,
+            "pre_final_request_ms": 3071.4,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.6,
+            "status": "accept",
+            "total_ms": 3724.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 781.4,
+            "first_request_from_burst_ms": 15.8,
+            "pre_final_request_ms": 3072.3,
+            "retransmits_ms": [
+              3002
+            ],
+            "slowest_challenge_ms": 3003.5,
+            "status": "accept",
+            "total_ms": 3854.6
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3930.9,
+            "first_request_from_burst_ms": 16.3,
+            "pre_final_request_ms": 66.4,
+            "retransmits_ms": [
+              3000.6
+            ],
+            "slowest_challenge_ms": 4.5,
+            "status": "accept",
+            "total_ms": 3998.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 1058.4,
+            "first_request_from_burst_ms": 27.5,
+            "pre_final_request_ms": 3067.7,
+            "retransmits_ms": [
+              3000.9
+            ],
+            "slowest_challenge_ms": 3001.8,
+            "status": "accept",
+            "total_ms": 4127.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 1184.7,
+            "first_request_from_burst_ms": 19.1,
+            "pre_final_request_ms": 3075.3,
+            "retransmits_ms": [
+              3000.7
+            ],
+            "slowest_challenge_ms": 3001.1,
+            "status": "accept",
+            "total_ms": 4260.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 1312.1,
+            "first_request_from_burst_ms": 26.9,
+            "pre_final_request_ms": 3075.8,
+            "retransmits_ms": [
+              3002.1
+            ],
+            "slowest_challenge_ms": 3003.2,
+            "status": "accept",
+            "total_ms": 4388.9
+          }
+        ],
+        "start_workers": 12
+      },
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 189.2,
+            "ldap_ms": [
+              124.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 54.3
+          },
+          {
+            "finish_ms": 324,
+            "ldap_ms": [
+              128.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 189.7
+          },
+          {
+            "finish_ms": 453.4,
+            "ldap_ms": [
+              123.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 324.2
+          },
+          {
+            "finish_ms": 596.3,
+            "ldap_ms": [
+              135.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 453.7
+          },
+          {
+            "finish_ms": 732.7,
+            "ldap_ms": [
+              129.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 596.7
+          },
+          {
+            "finish_ms": 3198.4,
+            "ldap_ms": [
+              131.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3060.4
+          },
+          {
+            "finish_ms": 3325.8,
+            "ldap_ms": [
+              121.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3198.7
+          },
+          {
+            "finish_ms": 3457.4,
+            "ldap_ms": [
+              125.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3326.1
+          },
+          {
+            "finish_ms": 3583.7,
+            "ldap_ms": [
+              120.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3457.7
+          },
+          {
+            "finish_ms": 3724.4,
+            "ldap_ms": [
+              134.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3584.1
+          },
+          {
+            "finish_ms": 3856.8,
+            "ldap_ms": [
+              126.5
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3724.6
+          },
+          {
+            "finish_ms": 4002.9,
+            "ldap_ms": [
+              140.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3857.1
+          }
+        ],
+        "case": "test-2-12",
+        "count": 12,
+        "max_workers": 8,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 136,
+            "first_request_from_burst_ms": 14.8,
+            "pre_final_request_ms": 53.4,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 3.9,
+            "status": "accept",
+            "total_ms": 190.3
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 271,
+            "first_request_from_burst_ms": 16.3,
+            "pre_final_request_ms": 53.1,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.2,
+            "status": "accept",
+            "total_ms": 325
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 399.9,
+            "first_request_from_burst_ms": 12.9,
+            "pre_final_request_ms": 53.8,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.8,
+            "status": "accept",
+            "total_ms": 454.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 539.8,
+            "first_request_from_burst_ms": 14.8,
+            "pre_final_request_ms": 56.9,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.4,
+            "status": "accept",
+            "total_ms": 598
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 674.7,
+            "first_request_from_burst_ms": 16.5,
+            "pre_final_request_ms": 57.7,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 3.9,
+            "status": "accept",
+            "total_ms": 733.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3139.2,
+            "first_request_from_burst_ms": 12.9,
+            "pre_final_request_ms": 59.6,
+            "retransmits_ms": [
+              3000.3
+            ],
+            "slowest_challenge_ms": 2.6,
+            "status": "accept",
+            "total_ms": 3199.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 264,
+            "first_request_from_burst_ms": 11.9,
+            "pre_final_request_ms": 3061.1,
+            "retransmits_ms": [
+              2999.3
+            ],
+            "slowest_challenge_ms": 2999.5,
+            "status": "accept",
+            "total_ms": 3325.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 395.6,
+            "first_request_from_burst_ms": 20.6,
+            "pre_final_request_ms": 3061.8,
+            "retransmits_ms": [
+              2998.9
+            ],
+            "slowest_challenge_ms": 2999.3,
+            "status": "accept",
+            "total_ms": 3458.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 521.7,
+            "first_request_from_burst_ms": 23.3,
+            "pre_final_request_ms": 3062,
+            "retransmits_ms": [
+              2999.4
+            ],
+            "slowest_challenge_ms": 2999.7,
+            "status": "accept",
+            "total_ms": 3584.8
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 660,
+            "first_request_from_burst_ms": 19.9,
+            "pre_final_request_ms": 3064.9,
+            "retransmits_ms": [
+              3000.1
+            ],
+            "slowest_challenge_ms": 3002.5,
+            "status": "accept",
+            "total_ms": 3726
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 792.5,
+            "first_request_from_burst_ms": 27,
+            "pre_final_request_ms": 3064.5,
+            "retransmits_ms": [
+              3000
+            ],
+            "slowest_challenge_ms": 3000.8,
+            "status": "accept",
+            "total_ms": 3858
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 936,
+            "first_request_from_burst_ms": 9.7,
+            "pre_final_request_ms": 3066.7,
+            "retransmits_ms": [
+              3000.7
+            ],
+            "slowest_challenge_ms": 3001,
+            "status": "accept",
+            "total_ms": 4003.8
+          }
+        ],
+        "start_workers": 4
+      },
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 198.3,
+            "ldap_ms": [
+              123.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 63.7
+          },
+          {
+            "finish_ms": 332.1,
+            "ldap_ms": [
+              127.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 198.7
+          },
+          {
+            "finish_ms": 463.5,
+            "ldap_ms": [
+              124.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 332.5
+          },
+          {
+            "finish_ms": 598,
+            "ldap_ms": [
+              128.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 463.7
+          },
+          {
+            "finish_ms": 3202.7,
+            "ldap_ms": [
+              124.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3071.8
+          },
+          {
+            "finish_ms": 3335.9,
+            "ldap_ms": [
+              124.5
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3203.1
+          },
+          {
+            "finish_ms": 3464,
+            "ldap_ms": [
+              122
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3336.1
+          },
+          {
+            "finish_ms": 3601.3,
+            "ldap_ms": [
+              131.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3464.3
+          },
+          {
+            "finish_ms": 3730.2,
+            "ldap_ms": [
+              122.7
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3601.6
+          },
+          {
+            "finish_ms": 3859.8,
+            "ldap_ms": [
+              123.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3730.5
+          },
+          {
+            "finish_ms": 3988.2,
+            "ldap_ms": [
+              122.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3860
+          },
+          {
+            "finish_ms": 4119.2,
+            "ldap_ms": [
+              124.8
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3988.6
+          }
+        ],
+        "case": "pacing-0",
+        "count": 12,
+        "listener_socket_drops": 0,
+        "max_workers": 8,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 136.2,
+            "first_request_from_burst_ms": 21,
+            "pre_final_request_ms": 62,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 4.8,
+            "status": "accept",
+            "total_ms": 199.2
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 267.1,
+            "first_request_from_burst_ms": 8.6,
+            "pre_final_request_ms": 65.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5.6,
+            "status": "accept",
+            "total_ms": 333.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 396.5,
+            "first_request_from_burst_ms": 16.9,
+            "pre_final_request_ms": 67.3,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 7.4,
+            "status": "accept",
+            "total_ms": 465.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 532.6,
+            "first_request_from_burst_ms": 17.4,
+            "pre_final_request_ms": 67.5,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5.1,
+            "status": "accept",
+            "total_ms": 601.3
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3132.1,
+            "first_request_from_burst_ms": 10,
+            "pre_final_request_ms": 71.1,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 5.7,
+            "status": "accept",
+            "total_ms": 3204.3
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 262.7,
+            "first_request_from_burst_ms": 24.2,
+            "pre_final_request_ms": 3072.5,
+            "retransmits_ms": [
+              3000.5
+            ],
+            "slowest_challenge_ms": 3001.8,
+            "status": "accept",
+            "total_ms": 3336.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 390.5,
+            "first_request_from_burst_ms": 7.4,
+            "pre_final_request_ms": 3073.2,
+            "retransmits_ms": [
+              3000.1
+            ],
+            "slowest_challenge_ms": 3001.9,
+            "status": "accept",
+            "total_ms": 3464.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 527.6,
+            "first_request_from_burst_ms": 24.1,
+            "pre_final_request_ms": 3074.2,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.5,
+            "status": "accept",
+            "total_ms": 3602.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 656,
+            "first_request_from_burst_ms": 33,
+            "pre_final_request_ms": 3074,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.4,
+            "status": "accept",
+            "total_ms": 3731.2
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 785.6,
+            "first_request_from_burst_ms": 20.6,
+            "pre_final_request_ms": 3073.8,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3000.6,
+            "status": "accept",
+            "total_ms": 3860.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 911.7,
+            "first_request_from_burst_ms": 19.1,
+            "pre_final_request_ms": 3073,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3001.6,
+            "status": "accept",
+            "total_ms": 3985.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 1042.8,
+            "first_request_from_burst_ms": 38.8,
+            "pre_final_request_ms": 3076.6,
+            "retransmits_ms": [
+              3000.2
+            ],
+            "slowest_challenge_ms": 3001.5,
+            "status": "accept",
+            "total_ms": 4120.4
+          }
+        ],
+        "spacing_ms": 0,
+        "start_workers": 4
+      },
+      {
+        "all_verified": true,
+        "callbacks": [
+          {
+            "finish_ms": 152.2,
+            "ldap_ms": [
+              129.9
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 16.4
+          },
+          {
+            "finish_ms": 289.5,
+            "ldap_ms": [
+              131.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 152.5
+          },
+          {
+            "finish_ms": 438.1,
+            "ldap_ms": [
+              142.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 289.9
+          },
+          {
+            "finish_ms": 564.8,
+            "ldap_ms": [
+              120.9
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 438.3
+          },
+          {
+            "finish_ms": 695,
+            "ldap_ms": [
+              124.1
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 565
+          },
+          {
+            "finish_ms": 827.1,
+            "ldap_ms": [
+              125.8
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 695.4
+          },
+          {
+            "finish_ms": 959.9,
+            "ldap_ms": [
+              125.4
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 827.4
+          },
+          {
+            "finish_ms": 1096.7,
+            "ldap_ms": [
+              130.8
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 960.2
+          },
+          {
+            "finish_ms": 1231.3,
+            "ldap_ms": [
+              128.3
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 1096.9
+          },
+          {
+            "finish_ms": 3438.7,
+            "ldap_ms": [
+              130.2
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3302.3
+          },
+          {
+            "finish_ms": 3566.2,
+            "ldap_ms": [
+              121.6
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3439
+          },
+          {
+            "finish_ms": 3699,
+            "ldap_ms": [
+              126.8
+            ],
+            "result": "POLICY_ALLOW",
+            "start_ms": 3566.4
+          }
+        ],
+        "case": "pacing-0.03",
+        "count": 12,
+        "listener_socket_drops": 0,
+        "max_workers": 8,
+        "sessions": [
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 136.7,
+            "first_request_from_burst_ms": 4.7,
+            "pre_final_request_ms": 16,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1,
+            "status": "accept",
+            "total_ms": 153.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 243.8,
+            "first_request_from_burst_ms": 34.8,
+            "pre_final_request_ms": 16.2,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1,
+            "status": "accept",
+            "total_ms": 260.9
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 362.9,
+            "first_request_from_burst_ms": 64.6,
+            "pre_final_request_ms": 15.6,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1.1,
+            "status": "accept",
+            "total_ms": 379.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 457.2,
+            "first_request_from_burst_ms": 95.5,
+            "pre_final_request_ms": 17.4,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1.2,
+            "status": "accept",
+            "total_ms": 475.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 555.1,
+            "first_request_from_burst_ms": 124.8,
+            "pre_final_request_ms": 20.4,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1.2,
+            "status": "accept",
+            "total_ms": 576.5
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 661.7,
+            "first_request_from_burst_ms": 154.8,
+            "pre_final_request_ms": 15.8,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1,
+            "status": "accept",
+            "total_ms": 678.4
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 758.4,
+            "first_request_from_burst_ms": 187,
+            "pre_final_request_ms": 22,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1.3,
+            "status": "accept",
+            "total_ms": 781.3
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 870.8,
+            "first_request_from_burst_ms": 214.6,
+            "pre_final_request_ms": 16.3,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 1.1,
+            "status": "accept",
+            "total_ms": 888.1
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 962.4,
+            "first_request_from_burst_ms": 244.7,
+            "pre_final_request_ms": 29.4,
+            "retransmits_ms": [],
+            "slowest_challenge_ms": 5.2,
+            "status": "accept",
+            "total_ms": 992.7
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 3137.5,
+            "first_request_from_burst_ms": 274.9,
+            "pre_final_request_ms": 31.7,
+            "retransmits_ms": [
+              3000.1
+            ],
+            "slowest_challenge_ms": 15.3,
+            "status": "accept",
+            "total_ms": 3170.2
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 250.1,
+            "first_request_from_burst_ms": 304.5,
+            "pre_final_request_ms": 3016.8,
+            "retransmits_ms": [
+              3000.3
+            ],
+            "slowest_challenge_ms": 3000.6,
+            "status": "accept",
+            "total_ms": 3267.8
+          },
+          {
+            "challenge_count": 12,
+            "final_request_response_ms": 348.5,
+            "first_request_from_burst_ms": 336.2,
+            "pre_final_request_ms": 3021.1,
+            "retransmits_ms": [
+              3000.7
+            ],
+            "slowest_challenge_ms": 3001,
+            "status": "accept",
+            "total_ms": 3370.6
+          }
+        ],
+        "spacing_ms": 30,
+        "start_workers": 4
+      }
+    ],
+    "findings": {
+      "slowest_real_ldap_ms": 147.2,
+      "retry_interval_ms": "approximately 3000",
+      "stage": "Access-Challenge as well as final RADIUS request/response, including before LDAP lookup",
+      "higher_worker_cap_eliminated_retry": false,
+      "staggered_start_eliminated_retry": false,
+      "listener_socket_drops_observed_in_pacing_experiment": false,
+      "loss_cause": "not yet isolated within receive, EAP handling and response emission",
+      "native_module_restarted": false,
+      "test_material_removed": true
+    }
   }
 }
