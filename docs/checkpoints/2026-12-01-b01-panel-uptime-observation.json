@@ -104,5 +104,87 @@
     "temporary_browser_removed": true,
     "limitations": "Test waited through the real 60-second touch window. Longer intervals used a controlled clock scoped to the temporary admin module; the installed host clock and live state were untouched. The service-control broker was out of scope on the isolated listener and its known unavailable response was verified. An earlier diagnostic run during rapid repeated refresh observed TLS EOF while the browser closed a request.",
     "acceptance": "Isolated extended authenticated workflow verified. Long natural session in the live environment and historical peer TLS trust investigation remain open."
+  },
+  "historical_tls_peers": {
+    "observed_date": "2026-12-01",
+    "scope": "Continuing same live panel invocation. Match each certificate_unknown log to a single visible peer IP header within the previous second, without assigning an alert if headers show different IPs. Origin IP can reflect routing or NAT and does not prove identity of source process.",
+    "alerts_total": 320,
+    "alerts_by_day": {
+      "2026-11-26": 35,
+      "2026-11-29": 72,
+      "2026-11-30": 154,
+      "2026-12-01": 59
+    },
+    "matched_temporal_candidates": 233,
+    "peers": {
+      "10.250.250.10": {
+        "busiest_minutes": [
+          [
+            "2026-11-30 16:26",
+            27
+          ],
+          [
+            "2026-11-30 16:27",
+            26
+          ],
+          [
+            "2026-11-26 18:18",
+            25
+          ],
+          [
+            "2026-11-30 16:25",
+            25
+          ]
+        ],
+        "dates": {
+          "2026-11-26": 33,
+          "2026-11-29": 57,
+          "2026-11-30": 133
+        },
+        "first": "2026-11-26T18:17:52+03:00",
+        "last": "2026-11-30T21:55:51+03:00",
+        "matching_alert_within_one_second_and_unambiguous": 189,
+        "visible_headers": 223
+      },
+      "10.35.50.55": {
+        "busiest_minutes": [
+          [
+            "2026-12-01 11:53",
+            19
+          ],
+          [
+            "2026-12-01 10:51",
+            9
+          ],
+          [
+            "2026-12-01 18:13",
+            8
+          ],
+          [
+            "2026-12-01 11:05",
+            7
+          ]
+        ],
+        "dates": {
+          "2026-12-01": 48
+        },
+        "first": "2026-12-01T10:51:26+03:00",
+        "last": "2026-12-01T18:13:01+03:00",
+        "matching_alert_within_one_second_and_unambiguous": 44,
+        "visible_headers": 48
+      }
+    },
+    "reverse_dns_identified": false,
+    "installed_panel_tls": {
+      "fingerprint_sha256": "a58838b95510f759943e5f1b7fefe29e227960a5c1171b5ebc6d5089df47a76d",
+      "not_after_utc": "2027-10-04T16:52:29Z",
+      "self_signed": true,
+      "hostname_match": true,
+      "ip_san_match": true,
+      "linux_default_trust_error": 18,
+      "linux_explicit_leaf_trust": true
+    },
+    "outcome": "Source IPs partially correlated and default trust failure reproduced offline using the wire certificate. Exact reason for each historical client alert and process ownership could not be established without client-side TLS logs.",
+    "live_service_configuration_changed": false
   }
 }
