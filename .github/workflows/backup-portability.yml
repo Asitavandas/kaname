@@ -1,0 +1,27 @@
+name: Backup portability
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/backup-portability.yml'
+      - 'tools/seal_backup.py'
+      - 'tests/test_seal_backup.py'
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ubuntu age package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+      - name: Test encrypted backup round trip and failure cases
+        run: |
+          /usr/bin/age --version
+          test -x /usr/bin/age-keygen
+          python3 -m unittest discover -s tests -p test_seal_backup.py -v
