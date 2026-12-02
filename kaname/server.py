@@ -41,6 +41,7 @@ ASSETS = {'/deployment.js': ('deployment.js','application/javascript'), '/user-e
           '/access-events.js': ('access-events.js','application/javascript'),
           '/services.js': ('services.js','application/javascript'),
           '/styles.css': ('styles.css', 'text/css'),
+          '/switch-import.js': ('switch-import.js', 'application/javascript'),
           '/planning.js': ('planning.js', 'application/javascript'),
           '/authwire-logo.png': ('authwire-logo.png', 'image/png')}
 
