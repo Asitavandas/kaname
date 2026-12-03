@@ -2,9 +2,10 @@
 Set-StrictMode -Version 2
 function Get-AuthWireReviewedPayloadHashes {
  @{
- 'ConnectorServiceRuntime.ps1'='7F621C13DA00434CFCE0C0A8203EAED4B871E023C284DC2DF22113D992796457'
+ 'ConnectorDirectoryLookup.ps1'='FE961BEB2969712C31CA5ADFC4753059B655A9931F897A3FFA798E2BCEE8FD46'
+ 'ConnectorServiceRuntime.ps1'='1F0467F7526175C60E9EE2DECF41AB27B2BE1179068CE81928F78677510D68CD'
  'Compare-AuthWireSigningKeyAcl.ps1'='EA8D67AC4F7673654C24BEE7B59AAF6D50F0427BDAC6D05C535CD5D2D47E8734'
- 'ConnectorChannelTypes.ps1'='8CA28590A49A7A48DBA1CC7413AFA0CDF7844435EF532A0E028209FB4F7E4AAB'
+ 'ConnectorChannelTypes.ps1'='37F77D761B0E03C2346B70F47F2293566422823826BE152E1F4801995E925A4C'
  'ConnectorChannelKey.ps1'='D6F0D2CEBDE20B9016AC8BC1C1CDE566245A722AE447164FE55C946CFAD43BD6'
  'New-AuthWireConnectorHealthProof.ps1'='E8E369DCD0B60375EA2ADB672F904DDA217D22DB3BAB5A9B4981607E24958940'
  'Invoke-AuthWireConnectorHealth.ps1'='1A58B86580FF123D2CD253B774F015A9BBA747E5B072346786D6C133BED2122D'
@@ -62,6 +63,7 @@ function Get-AuthWireSourceDigest {
 function Get-AuthWireServicePayloadNames {
  param($Config)
  @('ConnectorServiceRuntime.ps1','Compare-AuthWireSigningKeyAcl.ps1','ConnectorChannelTypes.ps1','ConnectorChannelKey.ps1','New-AuthWireConnectorHealthProof.ps1','Invoke-AuthWireConnectorHealth.ps1','Invoke-AuthWireConnectorProbeJob.ps1','Invoke-AuthWireCandidateJob.ps1','Test-AuthWireDeploymentCandidate.ps1','DeploymentScope.ps1','Invoke-AuthWireScopeJob.ps1','Read-AuthWireDeploymentScope.ps1','CombinedCandidateContent.ps1','Invoke-AuthWireCombinedJob.ps1','CombinedDeploymentScope.ps1','Invoke-AuthWireCombinedScopeJob.ps1','Read-AuthWireCombinedDeploymentScope.ps1','SysvolInventory.ps1','CombinedStagingPreview.ps1','Invoke-AuthWireStagingPreviewJob.ps1','Read-AuthWireCombinedStagingPreview.ps1')
+ if($Config.PSObject.Properties['DirectoryLookupEnabled'] -and $Config.DirectoryLookupEnabled){'ConnectorDirectoryLookup.ps1'}
  if($Config.PSObject.Properties['WriteSchedulerEnabled'] -and $Config.WriteSchedulerEnabled){Get-AuthWireServiceWritePayloadNames}
 }
 function Get-AuthWireServiceWritePayloadNames {
@@ -119,6 +121,10 @@ function Get-AuthWireConnectorWriteJournalReadiness {
 function Assert-AuthWireServiceConfig {
  param($Config)
  $fields=@('Version','ReleaseId','ServiceName','AccountName','PublisherThumbprint','BaseUrl','Binding','KeyName','ExpectedKeySddl','RootPath')
+ if($Config.PSObject.Properties['DirectoryLookupEnabled']){
+  if($Config.PSObject.Properties['DirectoryLookupEnabled'].Name -cne 'DirectoryLookupEnabled' -or $Config.DirectoryLookupEnabled -isnot [bool]){throw 'CONNECTOR_CONFIG_REJECTED'}
+  $fields+='DirectoryLookupEnabled'
+ }
  if($Config.PSObject.Properties['WriteSchedulerEnabled']){
   if($Config.PSObject.Properties['WriteSchedulerEnabled'].Name -cne 'WriteSchedulerEnabled' -or $Config.WriteSchedulerEnabled -isnot [bool]){throw 'CONNECTOR_CONFIG_REJECTED'}
   $fields+= 'WriteSchedulerEnabled'
@@ -377,5 +383,4 @@ function Get-AuthWireCombinedScopeOnlyPayloadHashes {
  'Read-AuthWireCombinedDeploymentScope.ps1'='4D9301DC6CC0924E1381CE30C97F6F27C9E1E76034A7192424278E0F3926790B'
  }
 }
-
 
