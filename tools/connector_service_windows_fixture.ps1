@@ -22,6 +22,7 @@ function Invoke-FreshPublicControl([string]$Mode){
 }
 $user=$null;$sid=$null;$key=$null;$root=$null;$keyRoot=$null;$name=$null;$publisher=$null;$public=$null;$web=$null;$roots=$null;$publishers=$null;$hostBytes=$null;$rightsAdded=$false;$secret=$null
 $upgradePaths=@();$journalPath=$null
+$nextPublisher=$null;$nextPublic=$null
 $hosts=Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
 try{
  # The fixture owns a new, temporary local user; no AD/gMSA credential is used.
@@ -293,6 +294,16 @@ try{
  }
  $u=Fresh-Upgrade Inspect
  Check ($u.Phase -ceq 'not_prepared' -and -not (Test-Path -LiteralPath $stage) -and -not (Test-Path -LiteralPath $journalRoot)) 'Fresh signed Inspect of actual legacy package creates no stage or journal'
+ $nextPublisher=New-SelfSignedCertificate -Type CodeSigningCert -Subject ('CN=AuthWire renewed service fixture '+$id) -CertStoreLocation 'Cert:\LocalMachine\My' -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1)
+ $nextPublic=[Security.Cryptography.X509Certificates.X509Certificate2]::new($nextPublisher.RawData)
+ $roots.Add($nextPublic)
+ $upgradeArgs.NewPublisherThumbprint=$nextPublisher.Thumbprint
+ $untrustedRefused=$false
+ try{$null=Invoke-AuthWireServiceUpgradeCore -Mode Prepare @upgradeArgs -SourceDirectory $buildSource}catch{
+  $untrustedRefused=$_.Exception.Message -ceq 'CONNECTOR_UPGRADE_PUBLISHER_TRUST_REQUIRED'
+ }
+ Check ($untrustedRefused -and -not (Test-Path -LiteralPath $journalRoot) -and -not (Test-Path -LiteralPath $stage) -and (Read-Status).WorkerPid -eq $beforeUpgradeWorker) 'A renewed signer requires its explicit machine TrustedPublisher entry before any staging'
+ $publishers.Add($nextPublic)
  $pilotPort=if(([uri]$legacyConfig.BaseUrl).Port -eq 18765){18766}else{18765}
  $upgradeArgs.WritePilotPort=$pilotPort
  Reject {Invoke-AuthWireServiceUpgradeCore -Mode Prepare @upgradeArgs -SourceDirectory $buildSource} 'Pilot preparation rejects the existing journal with an unrelated identity'
@@ -302,10 +313,24 @@ try{
  Remove-Item -LiteralPath $sentinel
  $u=Fresh-Upgrade Prepare
  Check ($u.Phase -ceq 'prepared' -and (Read-Status).WorkerPid -eq $beforeUpgradeWorker) 'Staged signed build leaves the existing running legacy worker untouched'
- $candidate=Get-AuthWireServicePackage $stage $publisher.Thumbprint -Staged
+ $candidate=Get-AuthWireServicePackage $stage $nextPublisher.Thumbprint -Staged
+ Reject {Get-AuthWireServicePackage $stage $publisher.Thumbprint -Staged} 'The renewed package does not use the old publisher pin'
+ $stagedAdmin=Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'admin\Install-AuthWireConnectorService.ps1')
+ Check ($stagedAdmin.Status.ToString() -ceq 'Valid' -and $stagedAdmin.SignerCertificate.Thumbprint -ceq $nextPublisher.Thumbprint) 'Candidate administration files and payload use the same renewed publisher'
  Check ($candidate.RootPath -ceq $root -and $candidate.KeyName -ceq $config.KeyName -and ($candidate.Binding|ConvertTo-Json -Compress) -ceq ($config.Binding|ConvertTo-Json -Compress)) 'Candidate keeps final path, original key and exact pairing'
  $u=Fresh-Upgrade Prepare
  Check ($u.Phase -ceq 'prepared' -and (Read-Status).WorkerPid -eq $beforeUpgradeWorker) 'Repeated prepare verifies the same candidate without restart or re-sign'
+ $upgradeArgs.Remove('NewPublisherThumbprint')
+ Reject {Invoke-AuthWireServiceUpgradeCore -Mode Apply @upgradeArgs -SourceDirectory $buildSource} 'Apply refuses a different publisher pair from the prepared journal'
+ $upgradeArgs.NewPublisherThumbprint=$nextPublisher.Thumbprint
+ $publishers.Remove($nextPublic)
+ try{
+  $missingTrustRefused=$false
+  try{$null=Invoke-AuthWireServiceUpgradeCore -Mode Apply @upgradeArgs -SourceDirectory $buildSource}catch{
+   $missingTrustRefused=$_.Exception.Message -ceq 'CONNECTOR_UPGRADE_PUBLISHER_TRUST_REQUIRED'
+  }
+  Check ($missingTrustRefused -and (Read-Status).WorkerPid -eq $beforeUpgradeWorker) 'Lost publisher trust blocks activation before the current service stops'
+ }finally{$publishers.Add($nextPublic)}
  Check ($candidate.WriteSchedulerEnabled -and $candidate.WritePilotPort -eq $pilotPort) 'Signed staged package contains the exact approved pilot writer port'
  $upgradeArgs.WritePilotPort=if($pilotPort -eq 18765){18766}else{18765}
  Reject {Invoke-AuthWireServiceUpgradeCore -Mode Apply @upgradeArgs -SourceDirectory $buildSource} 'Apply refuses a port different from the signed staging journal'
@@ -372,6 +397,8 @@ try{
  }finally{[IO.File]::WriteAllText((Join-Path $Directory 'case.txt'),'normal')}
  $u=Fresh-Upgrade Apply
  Check ($u.Phase -ceq 'applied' -and (Read-Status).ReleaseId -ceq $newRelease.ToString('D') -and (Read-Status).ProbeChannelVerified -and (Read-Status).CandidateChannelVerified -and (Read-Status).ScopeChannelVerified -and (Read-Status).CombinedChannelVerified -and (Read-Status).CombinedScopeChannelVerified -and (Read-Status).StagingPreviewChannelVerified) 'Fresh signed Apply requires health, probe and candidate capability'
+ $null=Get-AuthWireServicePackage $root $nextPublisher.Thumbprint
+ $null=Get-AuthWireServicePackage $archive $publisher.Thumbprint -Staged -AllowLegacy
  Check ((Test-Path -LiteralPath $archive) -and (Get-AuthWireUpgradeTreeHash $archive) -ceq (Get-Content -LiteralPath (Join-Path $journalRoot 'upgrade.json') -Raw|ConvertFrom-Json).OldTree) 'Original static package/admin bytes and ACLs survive in the scoped rollback archive'
  $archiveWorker=Join-Path $archive 'ConnectorServiceRuntime.ps1';$archiveBytes=[IO.File]::ReadAllBytes($archiveWorker);$activePid=(Read-Status).WorkerPid
  try{
@@ -381,10 +408,11 @@ try{
  }finally{[IO.File]::WriteAllBytes($archiveWorker,$archiveBytes)}
  $u=Fresh-Upgrade Rollback
  Check ($u.Phase -ceq 'rolled_back' -and (Read-Status).ReleaseId -ceq $legacyConfig.ReleaseId -and (Read-Status).Healthy) 'Explicit signed rollback restores legacy health with the same key and service'
+ $null=Get-AuthWireServicePackage $root $publisher.Thumbprint -AllowLegacy
  $u=Fresh-Upgrade Apply
  Check ($u.Phase -ceq 'applied' -and (Read-Status).ProbeChannelVerified) 'Reviewed candidate can be applied again after a verified rollback'
  Check ((& sc.exe sdshow $name|Out-String).Trim() -ceq $serviceSecurityBefore) 'Upgrade and rollback preserve native SCM security descriptor'
- $null=Invoke-AuthWireServiceControlCore -Mode Remove -RootPath $root -ExpectedPublisher $publisher.Thumbprint
+ $null=Invoke-AuthWireServiceControlCore -Mode Remove -RootPath $root -ExpectedPublisher $nextPublisher.Thumbprint
  Wait-Until {-not (Get-Service -Name $name -ErrorAction SilentlyContinue)} 10 'Upgraded fixture service not removed'
 
  # Parse the exact customer wrapper without invoking its DC01-only entry point.
@@ -447,7 +475,7 @@ try{
  Check ($LASTEXITCODE -eq 0 -and $outcome.Error -ceq 'EXPECTED_ELEVATED_DC01_X64_REQUIRED' -and -not $outcome.ChangesMayBePartial) 'New delivery refuses other hosts before signer, sources or service changes'
 
 
- @{release_id=$config.ReleaseId;checks=$checks;real_signed_scm=$true;actual_https=$true;low_privilege_runtime=$true;automatic_outage_recovery=$true;crash_recovery=$true;orphan_cleanup=$true;fresh_public_control=$true;fresh_control_modes=$freshControlModes;legacy_staged_upgrade=$true;automatic_upgrade_rollback=$true;explicit_upgrade_rollback=$true;candidate_channel_required=$true;candidate_channel_failed_upgrade_rollback=$true;scope_channel_required=$true;scope_channel_failed_upgrade_rollback=$true;staging_preview_channel_required=$true;staging_preview_channel_failed_upgrade_rollback=$true;combined_scope_channel_required=$true;combined_scope_channel_failed_upgrade_rollback=$true;combined_channel_required=$true;combined_channel_failed_upgrade_rollback=$true;customer_gmsa_tested=$false;ad_changed=$false;gpo_changed=$false}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $Directory 'service-result.json') -Encoding UTF8
+ @{release_id=$config.ReleaseId;checks=$checks;real_signed_scm=$true;actual_https=$true;low_privilege_runtime=$true;automatic_outage_recovery=$true;crash_recovery=$true;orphan_cleanup=$true;fresh_public_control=$true;fresh_control_modes=$freshControlModes;legacy_staged_upgrade=$true;automatic_upgrade_rollback=$true;explicit_upgrade_rollback=$true;publisher_rollover=$true;candidate_channel_required=$true;candidate_channel_failed_upgrade_rollback=$true;scope_channel_required=$true;scope_channel_failed_upgrade_rollback=$true;staging_preview_channel_required=$true;staging_preview_channel_failed_upgrade_rollback=$true;combined_scope_channel_required=$true;combined_scope_channel_failed_upgrade_rollback=$true;combined_channel_required=$true;combined_channel_failed_upgrade_rollback=$true;customer_gmsa_tested=$false;ad_changed=$false;gpo_changed=$false}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $Directory 'service-result.json') -Encoding UTF8
 }finally{
  if($name){$service=Get-Service -Name $name -ErrorAction SilentlyContinue;if($service){if($service.Status -ne 'Stopped'){Stop-Service -Name $name -Force;$service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped,[TimeSpan]::FromSeconds(35))};$service.Dispose();Initialize-AuthWirePermanentServiceControl;[AuthWire.Connector.PermanentServiceV1]::Remove($name)}}
  if($rightsAdded){[AuthWire.Connector.FixtureServiceRightCleanupV1]::RemoveFixtureRight($sid,'SeServiceLogonRight')}
@@ -456,8 +484,10 @@ try{
  if($key -and [Security.Cryptography.CngKey]::Exists($key,[Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider,[Security.Cryptography.CngKeyOpenOptions]::MachineKey)){$k=[Security.Cryptography.CngKey]::Open($key,[Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider,[Security.Cryptography.CngKeyOpenOptions]::MachineKey);$k.Delete();$k.Dispose()}
  foreach($path in (@($root,$keyRoot,$journalPath)+$upgradePaths)){if($path -and (Test-Path -LiteralPath $path)){Assert-AuthWireChannelPath $path;Remove-Item -LiteralPath $path -Recurse -Force}}
  if($hostBytes){[IO.File]::WriteAllBytes($hosts,$hostBytes)}
- if($publishers){if($public){$publishers.Remove($public)};$publishers.Dispose()}
- if($roots){if($public){$roots.Remove($public)};if($web){$roots.Remove($web)};$roots.Dispose()}
+ if($publishers){if($public){$publishers.Remove($public)};if($nextPublic){$publishers.Remove($nextPublic)};$publishers.Dispose()}
+ if($roots){if($public){$roots.Remove($public)};if($nextPublic){$roots.Remove($nextPublic)};if($web){$roots.Remove($web)};$roots.Dispose()}
  if($publisher){Remove-Item -LiteralPath ('Cert:\LocalMachine\My\'+$publisher.Thumbprint) -DeleteKey -Force;$publisher.Dispose()}
+ if($nextPublisher){Remove-Item -LiteralPath ('Cert:\LocalMachine\My\'+$nextPublisher.Thumbprint) -DeleteKey -Force;$nextPublisher.Dispose()}
+ if($nextPublic){$nextPublic.Dispose()}
  if($public){$public.Dispose()};if($web){$web.Dispose()};if($null -ne $secret){$secret.Dispose()}
 }
