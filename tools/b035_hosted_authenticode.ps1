@@ -15,22 +15,20 @@ function Run-Payload([string]$ScriptFile,[string]$Label,[string]$Pin) {
     if (Test-Path -LiteralPath $receipt) { Remove-Item -LiteralPath $receipt }
     $check = Get-AuthenticodeSignature -LiteralPath $ScriptFile
     $matchesPin = $check.Status -eq 'Valid' -and $check.SignerCertificate.Thumbprint -ceq $Pin
-    $options = @{
-        FilePath=(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
-        ArgumentList=('-NoProfile -NonInteractive -ExecutionPolicy AllSigned -File "'+$ScriptFile+'"')
-        PassThru=$true
-        WindowStyle='Hidden'
-        RedirectStandardOutput=(Join-Path $Root 'payload.out')
-        RedirectStandardError=(Join-Path $Root 'payload.err')
+    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $savedPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $processOutput = @(& $exe -NoProfile -NonInteractive -ExecutionPolicy AllSigned -File $ScriptFile 2>&1)
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $savedPreference
     }
-    $child = Start-Process @options
-    if (!$child.WaitForExit(12000)) {
-        $child.Kill()
-        throw ('PAYLOAD_PROCESS_TIMEOUT:'+$Label)
-    }
-    $ran = $child.ExitCode -eq 0 -and (Test-Path -LiteralPath $receipt)
+    $ran = $exitCode -eq 0 -and (Test-Path -LiteralPath $receipt)
     if ($ran) { $ran = (Get-Content -LiteralPath $receipt -Raw).Trim() -ceq $Label }
-    return @{Runs=$ran; PinValid=$matchesPin; Authenticode=$check.Status.ToString()}
+    $message = (($processOutput | ForEach-Object {[string]$_}) -join ' ').Trim()
+    if ($message.Length -gt 240) { $message = $message.Substring(0,240) }
+    return @{Runs=$ran; PinValid=$matchesPin; Authenticode=$check.Status.ToString(); ExitCode=$exitCode; Detail=$message}
 }
 
 try {
