@@ -5,7 +5,8 @@ param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspec
  [Parameter(Mandatory=$true)][guid]$ExpectedCurrentRelease,
  [Parameter(Mandatory=$true)][guid]$NewReleaseId,
  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9A-F]{40}$')][string]$PublisherThumbprint,
- [ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup)
+ [ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup,
+ [ValidatePattern('^[0-9A-F]{40}$')][string]$NewPublisherThumbprint)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2
 # Generated reviewed source pins; customer input cannot expand the executor.
 $reviewed=@{
@@ -58,7 +59,7 @@ $reviewed=@{
  'ConnectorServiceControl.ps1'='A6BA90BB2AABD1BB0AD12F649A0E7EABBEDC54776194042A538D5FE8FEC3F97D'
  'Install-AuthWireConnectorService.ps1'='B82C8CEF7B625092517136E6A7A05E8AE82EF97B6FD1D65DC78AD2C36C3B4C3E'
  'Initialize-AuthWireConnectorChannelKey.ps1'='836FC43FEACB286239E556A1E2339E8AB141F1FE8363BF243764C087DDB0EECE'
- 'ConnectorServiceUpgrade.ps1'='D96AC098758C68478C8A0412298C88FCD58D60B5BE1214BF4926F0440AB6C534'
+ 'ConnectorServiceUpgrade.ps1'='C81FDCB1A307E0EA057399EAE50EF29EE12165474798BA34C34137648002EDED'
 }
 $locks=@()
 try{
@@ -79,5 +80,6 @@ try{
  $pilotArgs=@{}
  if($PSBoundParameters.ContainsKey('WritePilotPort')){$pilotArgs.WritePilotPort=$WritePilotPort}
  if($EnableDirectoryLookup){$pilotArgs.EnableDirectoryLookup=$true}
+ if($PSBoundParameters.ContainsKey('NewPublisherThumbprint')){$pilotArgs.NewPublisherThumbprint=$NewPublisherThumbprint}
  Invoke-AuthWireServiceUpgradeCore -Mode $Mode -ConnectorId $ConnectorId -ExpectedCurrentRelease $ExpectedCurrentRelease -NewReleaseId $NewReleaseId -PublisherThumbprint $PublisherThumbprint -SourceDirectory $PSScriptRoot @pilotArgs|ConvertTo-Json -Depth 6
 }finally{foreach($handle in $locks){$handle.Dispose()}}

@@ -117,30 +117,34 @@ function Wait-AuthWireUpgradeHealth {
  throw 'CONNECTOR_UPGRADE_FRESH_HEALTH_FAILED'
 }
 function Copy-AuthWireUpgradeAdmin {
- param([string]$Destination,[string]$Source,[string]$Publisher)
+ param([string]$Destination,[string]$Source,[string]$Publisher,[Security.Cryptography.X509Certificates.X509Certificate2]$NewPublisher)
  $security=[Security.AccessControl.DirectorySecurity]::new();$security.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
  $null=[IO.Directory]::CreateDirectory($Destination,$security)
  foreach($file in @('Install-AuthWireConnectorService.ps1','ConnectorServicePackage.ps1','ConnectorServiceControl.ps1','Initialize-AuthWireConnectorChannelKey.ps1','ConnectorChannelKey.ps1','ConnectorChannelTypes.ps1','Compare-AuthWireSigningKeyAcl.ps1','New-AuthWireConnectorHealthProof.ps1')){
   $p=Join-Path $Source $file;$sig=Get-AuthenticodeSignature -FilePath $p
   if($sig.Status.ToString() -cne 'Valid' -or $sig.SignerCertificate.Thumbprint -cne $Publisher){throw 'CONNECTOR_UPGRADE_SOURCE_SIGNATURE_REJECTED'}
   $target=Join-Path $Destination $file;Copy-Item -LiteralPath $p -Destination $target
+  if($NewPublisher -and $NewPublisher.Thumbprint -cne $Publisher){
+   $signed=Set-AuthenticodeSignature -FilePath $target -Certificate $NewPublisher -HashAlgorithm SHA256
+   if($signed.Status.ToString() -cne 'Valid' -or $signed.SignerCertificate.Thumbprint -cne $NewPublisher.Thumbprint){throw 'CONNECTOR_UPGRADE_ADMIN_RESIGN_FAILED'}
+  }
   $acl=[Security.AccessControl.FileSecurity]::new();$acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)');Set-Acl -LiteralPath $target -AclObject $acl
  }
 }
 function Restore-AuthWireUpgrade {
- param([hashtable]$Record,[string]$Journal,[string]$Publisher)
+ param([hashtable]$Record,[string]$Journal,[string]$CurrentPublisher,[string]$TargetPublisher)
  $old=$Record.OldConfig;$new=$Record.NewConfig;$root=$old.RootPath;$stage=$root+'.candidate-'+([guid]$new.ReleaseId).ToString('N');$archive=$root+'.previous-'+([guid]$old.ReleaseId).ToString('N')
  $null=Get-AuthWireUpgradeService $old -AllowOtherMarker -OtherMarker (Get-AuthWireServiceMarker $new)
  Assert-AuthWireServiceChannelKey $old
  if(Test-Path -LiteralPath $archive){
-  $a=Get-AuthWireServicePackage $archive $Publisher -Staged -AllowLegacy
+  $a=Get-AuthWireServicePackage $archive $CurrentPublisher -Staged -AllowLegacy
   if($a.ReleaseId -cne $old.ReleaseId -or (Get-AuthWireUpgradeTreeHash $archive) -cne $Record.OldTree){throw 'CONNECTOR_UPGRADE_ROLLBACK_ARCHIVE_CHANGED'}
   if(Test-Path -LiteralPath $root){
-   $active=Get-AuthWireServicePackage $root $Publisher
+   $active=Get-AuthWireServicePackage $root $TargetPublisher
    if($active.ReleaseId -cne $new.ReleaseId -or (Get-AuthWireUpgradeTreeHash $root) -cne $Record.NewTree -or (Test-Path -LiteralPath $stage)){throw 'CONNECTOR_UPGRADE_ROLLBACK_CURRENT_CHANGED'}
   }
  }else{
-  $a=Get-AuthWireServicePackage $root $Publisher -AllowLegacy
+  $a=Get-AuthWireServicePackage $root $CurrentPublisher -AllowLegacy
   if($a.ReleaseId -cne $old.ReleaseId -or (Get-AuthWireUpgradeTreeHash $root) -cne $Record.OldTree){throw 'CONNECTOR_UPGRADE_ROLLBACK_SOURCE_CHANGED'}
  }
  Write-AuthWireUpgradeJournal $Journal $Record 'rolling_back'
@@ -156,9 +160,10 @@ function Restore-AuthWireUpgrade {
  Write-AuthWireUpgradeJournal $Journal $Record 'rolled_back'
 }
 function Get-AuthWireUpgradeTargetConfig {
- param($Current,[guid]$ReleaseId,[int]$WritePilotPort,[switch]$EnableDirectoryLookup)
+ param($Current,[guid]$ReleaseId,[int]$WritePilotPort,[switch]$EnableDirectoryLookup,[string]$NewPublisherThumbprint)
  $target=$Current|ConvertTo-Json -Depth 6|ConvertFrom-Json
  $target.ReleaseId=$ReleaseId.ToString('D')
+ if($NewPublisherThumbprint){$target.PublisherThumbprint=$NewPublisherThumbprint}
  if($EnableDirectoryLookup){$target|Add-Member -NotePropertyName DirectoryLookupEnabled -NotePropertyValue $true -Force}
  if($WritePilotPort){
   $target|Add-Member -NotePropertyName WriteSchedulerEnabled -NotePropertyValue $true -Force
@@ -167,9 +172,22 @@ function Get-AuthWireUpgradeTargetConfig {
  Assert-AuthWireServiceConfig $target
  return $target
 }
+function Assert-AuthWireUpgradePublishersTrusted {
+ param([string[]]$Thumbprints)
+ $store=[Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','LocalMachine')
+ try{
+  $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+  foreach($thumbprint in $Thumbprints){
+   if($store.Certificates.Find([Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint,$thumbprint,$false).Count -ne 1){
+    throw 'CONNECTOR_UPGRADE_PUBLISHER_TRUST_REQUIRED'
+   }
+  }
+ }finally{$store.Dispose()}
+}
 function Invoke-AuthWireServiceUpgradeCore {
- param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspect',[guid]$ConnectorId,[guid]$ExpectedCurrentRelease,[guid]$NewReleaseId,[string]$PublisherThumbprint,[string]$SourceDirectory=$PSScriptRoot,[ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup)
+ param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspect',[guid]$ConnectorId,[guid]$ExpectedCurrentRelease,[guid]$NewReleaseId,[string]$PublisherThumbprint,[string]$SourceDirectory=$PSScriptRoot,[ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup,[ValidatePattern('^[0-9A-F]{40}$')][string]$NewPublisherThumbprint)
  Assert-AuthWireServiceAdmin;Initialize-AuthWireUpgradeNative
+ $targetPublisher=if($NewPublisherThumbprint){$NewPublisherThumbprint}else{$PublisherThumbprint}
  if($ConnectorId -eq [guid]::Empty -or $ExpectedCurrentRelease -eq [guid]::Empty -or $NewReleaseId -eq [guid]::Empty -or $ExpectedCurrentRelease -eq $NewReleaseId){throw 'CONNECTOR_UPGRADE_RELEASE_REJECTED'}
  $root=Join-Path $env:ProgramW6432 ('AuthWire-Connector-'+$ConnectorId.ToString('N'))
  $stage=$root+'.candidate-'+$NewReleaseId.ToString('N');$archive=$root+'.previous-'+$ExpectedCurrentRelease.ToString('N')
@@ -187,14 +205,15 @@ function Invoke-AuthWireServiceUpgradeCore {
    $v=Get-Content -LiteralPath $journal -Raw|ConvertFrom-Json
    if($v.Format -ne 1 -or $v.ConnectorId -cne $ConnectorId.ToString('D') -or $v.OldConfig.ReleaseId -cne $ExpectedCurrentRelease.ToString('D') -or $v.NewConfig.ReleaseId -cne $NewReleaseId.ToString('D')){throw 'CONNECTOR_UPGRADE_JOURNAL_REJECTED'}
    Assert-AuthWireServiceConfig $v.OldConfig;Assert-AuthWireServiceConfig $v.NewConfig
-   if($v.OldConfig.RootPath -cne $root -or $v.NewConfig.RootPath -cne $root -or $v.OldConfig.PublisherThumbprint -cne $PublisherThumbprint -or $v.NewConfig.PublisherThumbprint -cne $PublisherThumbprint){throw 'CONNECTOR_UPGRADE_JOURNAL_REJECTED'}
-   $expected=Get-AuthWireUpgradeTargetConfig $v.OldConfig $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup
+   if($v.OldConfig.RootPath -cne $root -or $v.NewConfig.RootPath -cne $root -or $v.OldConfig.PublisherThumbprint -cne $PublisherThumbprint -or $v.NewConfig.PublisherThumbprint -cne $targetPublisher){throw 'CONNECTOR_UPGRADE_JOURNAL_REJECTED'}
+   $expected=Get-AuthWireUpgradeTargetConfig $v.OldConfig $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup -NewPublisherThumbprint $targetPublisher
    if(($expected|ConvertTo-Json -Depth 6 -Compress) -cne ($v.NewConfig|ConvertTo-Json -Depth 6 -Compress)){throw 'CONNECTOR_UPGRADE_CONFIG_CHANGED'}
    $record=@{};foreach($p in $v.PSObject.Properties){$record[$p.Name]=$p.Value}
   }
   if($Mode -eq 'Rollback'){
    if(-not $record -or $record.Phase -notin @('stopping','stopped','archiving','archived','activating','activated','marker','starting','applied','rolling_back','rolled_back')){throw 'CONNECTOR_UPGRADE_ROLLBACK_REQUIRES_REVIEW'}
-   Restore-AuthWireUpgrade $record $journal $PublisherThumbprint
+   if($targetPublisher -cne $PublisherThumbprint){Assert-AuthWireUpgradePublishersTrusted @($PublisherThumbprint)}
+   Restore-AuthWireUpgrade $record $journal $PublisherThumbprint $targetPublisher
   }else{
    $old=Get-AuthWireServicePackage $root $PublisherThumbprint -AllowLegacy
    if($old.ReleaseId -cne $ExpectedCurrentRelease.ToString('D')){throw 'CONNECTOR_UPGRADE_CURRENT_RELEASE_CHANGED'}
@@ -202,7 +221,10 @@ function Invoke-AuthWireServiceUpgradeCore {
    $s=Get-AuthWireUpgradeService $old
    if($s.State -cne 'Running'){throw 'CONNECTOR_UPGRADE_RUNNING_SERVICE_REQUIRED'}
    if($record -and $record.Phase -notin @('prepared','rolled_back')){throw 'CONNECTOR_UPGRADE_INTERRUPTED_REQUIRES_ROLLBACK_REVIEW'}
-   $new=Get-AuthWireUpgradeTargetConfig $old $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup
+   $new=Get-AuthWireUpgradeTargetConfig $old $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup -NewPublisherThumbprint $targetPublisher
+   if($Mode -in @('Prepare','Apply') -and $targetPublisher -cne $PublisherThumbprint){
+    Assert-AuthWireUpgradePublishersTrusted @($PublisherThumbprint,$targetPublisher)
+   }
    if($Mode -eq 'Prepare' -and $WritePilotPort -and -not (Get-AuthWireConnectorWriteJournalReadiness $new).Ready){
     throw 'CONNECTOR_UPGRADE_WRITE_JOURNAL_NOT_READY'
    }
@@ -211,16 +233,16 @@ function Invoke-AuthWireServiceUpgradeCore {
     $security=[Security.AccessControl.DirectorySecurity]::new();$security.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)');$null=[IO.Directory]::CreateDirectory($private,$security)
     $record=@{Format=1;ConnectorId=$ConnectorId.ToString('D');OldConfig=$old;NewConfig=$new;OldTree=(Get-AuthWireUpgradeTreeHash $root);NewTree='';Phase='building'}
     Write-AuthWireUpgradeJournal $journal $record 'building'
-    $publisher=Get-Item -LiteralPath ('Cert:\LocalMachine\My\'+$PublisherThumbprint)
+    $publisher=Get-Item -LiteralPath ('Cert:\LocalMachine\My\'+$targetPublisher)
     $null=New-AuthWireServicePackageCore $new $publisher $SourceDirectory -BuildPath $stage
-    Copy-AuthWireUpgradeAdmin (Join-Path $stage 'admin') $SourceDirectory $PublisherThumbprint
-    $null=Get-AuthWireServicePackage $stage $PublisherThumbprint -Staged
+    Copy-AuthWireUpgradeAdmin (Join-Path $stage 'admin') $SourceDirectory $PublisherThumbprint $publisher
+    $null=Get-AuthWireServicePackage $stage $targetPublisher -Staged
     $record.NewTree=Get-AuthWireUpgradeTreeHash $stage
     Write-AuthWireUpgradeJournal $journal $record 'prepared'
    }
    if($record){
     if((Get-AuthWireUpgradeTreeHash $root) -cne $record.OldTree){throw 'CONNECTOR_UPGRADE_CURRENT_SOURCE_CHANGED'}
-    $c=Get-AuthWireServicePackage $stage $PublisherThumbprint -Staged
+    $c=Get-AuthWireServicePackage $stage $targetPublisher -Staged
     if(($c|ConvertTo-Json -Depth 6 -Compress) -cne ($record.NewConfig|ConvertTo-Json -Depth 6 -Compress) -or (Get-AuthWireUpgradeTreeHash $stage) -cne $record.NewTree){throw 'CONNECTOR_UPGRADE_CANDIDATE_CHANGED'}
    }
    if($Mode -eq 'Apply'){
@@ -236,10 +258,10 @@ function Invoke-AuthWireServiceUpgradeCore {
      Write-AuthWireUpgradeJournal $journal $record 'marker';[AuthWire.Connector.UpgradeMarkerV1]::Replace($old.ServiceName,(Get-AuthWireServiceMarker $old),(Get-AuthWireServiceMarker $new))
      $since=[DateTimeOffset]::UtcNow;Write-AuthWireUpgradeJournal $journal $record 'starting';Start-AuthWireUpgradeService $new.ServiceName
      Wait-AuthWireUpgradeHealth $new $since -RequireProbe -RequireCandidate -RequireScope -RequireCombined -RequireCombinedScope -RequireStagingPreview
-     $null=Get-AuthWireServicePackage $root $PublisherThumbprint;Assert-AuthWireServiceChannelKey $new
+     $null=Get-AuthWireServicePackage $root $targetPublisher;Assert-AuthWireServiceChannelKey $new
      Write-AuthWireUpgradeJournal $journal $record 'applied'
     }catch{
-     try{Restore-AuthWireUpgrade $record $journal $PublisherThumbprint}catch{throw ('CONNECTOR_UPGRADE_ROLLBACK_REQUIRES_REVIEW:'+ $journal+':'+$_.Exception.Message)}
+     try{Restore-AuthWireUpgrade $record $journal $PublisherThumbprint $targetPublisher}catch{throw ('CONNECTOR_UPGRADE_ROLLBACK_REQUIRES_REVIEW:'+ $journal+':'+$_.Exception.Message)}
      throw ('CONNECTOR_UPGRADE_FAILED_OLD_RELEASE_RESTORED:'+ $journal)
     }
    }

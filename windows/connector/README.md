@@ -409,6 +409,16 @@ the owned Connector service, retains the old directory under its exact release,
 activates the candidate and updates only the owned SCM description marker.
 Fresh matching runtime identity/health and probe readiness are required.
 
+For a publisher renewal, supply `-PublisherThumbprint` for the current release
+and its signed updater sources, and `-NewPublisherThumbprint` for the candidate.
+Use the same pair for Prepare, Apply and Rollback. Install both reviewed public
+certificates in the machine Trusted Publishers store before preparing or
+activating the new release. The new certificate needs a signing key on the
+administration machine at Prepare. The candidate executable, scripts and
+administration files use the new publisher. The archive and its rollback
+verification use the current publisher. Keep the original publisher trusted
+throughout the rollback window.
+
 Failure attempts a bounded rollback to the verified old static package; the old
 state directory moves with its original package and is not replayed as new
 health. Explicit Rollback uses the private transition journal and the same
