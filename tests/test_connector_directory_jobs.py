@@ -1,11 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
 import uuid
 
-from kaname.connector_directory_jobs import POLL_PATH, PREFIX, RESULT_PATH, SECTION
-from kaname.connector_directory_server import ConnectorDirectoryServer
+from kaname.connector_directory_jobs import ConnectorDirectoryJobs, POLL_PATH, PREFIX, RESULT_PATH, SECTION
+from kaname.connector_directory_server import ConnectorDirectoryServer, RATE_WINDOW, REQUESTS_PER_WINDOW
 from kaname.radius import DirectoryUnavailable
 from kaname.radius_adapter import runtime_directory
 from kaname.radius_directory import LiveDirectory
@@ -99,6 +100,59 @@ class ConnectorDirectoryHTTPTests(unittest.TestCase):
             legacy.assert_not_called()
         with patch.dict('os.environ', {'AUTHWIRE_RADIUS_DIRECTORY_BACKEND': 'ldap'}):
             self.assertIsInstance(runtime_directory(self.operations), LiveDirectory)
+        self.assert_clean()
+
+    def test_exhausted_poll_budget_leaves_the_leased_result_available(self):
+        lookup = self.lookup()
+        target = self.offer()
+        for _ in range(REQUESTS_PER_WINDOW - 2):
+            self.assertTrue(self.server.admit_directory_request('127.0.0.1', POLL_PATH))
+        poll = self.proof('POLL', {'operation': 'directory.account.lookup.v1'})
+        self.assertEqual(429, self.peer(POLL_PATH, poll)[0])
+        result = self.proof('RESULT', self.result(target))
+        self.assertTrue(self.server.directory_gates[POLL_PATH].acquire(blocking=False))
+        try:
+            self.assertEqual(200, self.peer(RESULT_PATH, result)[0])
+        finally:
+            self.server.directory_gates[POLL_PATH].release()
+        self.assertEqual(self.guid, lookup.result(timeout=3).object_guid)
+        self.assert_clean()
+
+    def test_expired_source_window_replenishes_both_budgets(self):
+        source = '127.0.0.1'
+        with patch('kaname.connector_directory_server.time.monotonic', return_value=100.0) as clock:
+            for path in (POLL_PATH, RESULT_PATH):
+                for _ in range(REQUESTS_PER_WINDOW):
+                    self.assertTrue(self.server.admit_directory_request(source, path))
+                self.assertFalse(self.server.admit_directory_request(source, path))
+            clock.return_value += RATE_WINDOW
+            for path in (POLL_PATH, RESULT_PATH):
+                self.assertTrue(self.server.admit_directory_request(source, path))
+
+    def test_received_result_can_clear_slot_during_short_database_contention(self):
+        reader = ConnectorDirectoryJobs(self.operations)
+        reader_started = Event()
+
+        def hold_read_transaction():
+            with self.server.store.connect() as db:
+                db.execute('BEGIN')
+                db.execute('SELECT revision FROM state WHERE id=1').fetchone()
+                reader_started.set()
+                time.sleep(0.25)
+
+        def account_with_concurrent_reader(job, result):
+            self.pool.submit(hold_read_transaction)
+            if not reader_started.wait(1):
+                raise RuntimeError('Database reader failed to start')
+            return self.jobs._account(job, result)
+
+        revision = self.operations.store.snapshot()['revision']
+        with patch.object(reader, '_account', side_effect=account_with_concurrent_reader):
+            lookup = self.pool.submit(reader.lookup, self.domain, self.guid, revision)
+            target = self.offer()
+            status, response = self.peer(RESULT_PATH, self.proof('RESULT', self.result(target)))
+            self.assertEqual(200, status, response)
+            self.assertEqual(self.guid, lookup.result(timeout=3).object_guid)
         self.assert_clean()
 
     def test_no_worker_means_short_timeout_and_no_stale_result(self):

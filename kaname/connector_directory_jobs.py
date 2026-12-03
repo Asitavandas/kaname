@@ -49,6 +49,23 @@ class ConnectorDirectoryJobs(ConnectorJobs):
         data = {'domain': job['domain'], 'dc_fqdn': job['dc_fqdn'], 'account': result['account']}
         return decode_account_response(json.dumps(data).encode(), 0, data, job['object_guid'])
 
+    def _clear(self, identity, deadline):
+        # Cleanup may wait on a reader when committing its write. Use the
+        # remaining lookup budget so a short reader cannot strand the slot.
+        def set_wait(db):
+            remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+            db.execute(f'PRAGMA busy_timeout={remaining_ms}')
+
+        with self.store.connect() as db:
+            set_wait(db)
+            db.execute('BEGIN IMMEDIATE')
+            job = self._read(db)
+            if job and job['id'] == identity:
+                db.execute('DELETE FROM runtime_settings WHERE name=?', (SECTION,))
+            set_wait(db)
+        if time.monotonic() >= deadline:
+            raise DirectoryUnavailable()
+
     def lookup(self, domain, object_guid, revision):
         identity = str(uuid.uuid4())
         dc = dns_name(self.ops.directory()['dc_fqdn'])
@@ -84,12 +101,7 @@ class ConnectorDirectoryJobs(ConnectorJobs):
             raise DirectoryUnavailable()
         finally:
             if queued:
-                with self.store.connect() as db:
-                    db.execute('PRAGMA busy_timeout=100')
-                    db.execute('BEGIN IMMEDIATE')
-                    job = self._read(db)
-                    if job and job['id'] == identity:
-                        db.execute('DELETE FROM runtime_settings WHERE name=?', (SECTION,))
+                self._clear(identity, deadline)
 
     def _proof(self, raw, binding, kind):
         return verify_job_proof(raw, binding, kind, self.clock, prefix=PREFIX,
