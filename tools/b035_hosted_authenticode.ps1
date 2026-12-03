@@ -1,0 +1,95 @@
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'This proof requires a disposable GitHub-hosted Windows runner.'
+}
+$Root = Join-Path $env:RUNNER_TEMP ('AuthWire-B035-Signing-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $Root
+$result = [ordered]@{Passed=$false; Stage='generate'; Tests=@{}}
+$signers = @()
+$trust = [Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser')
+$publishers = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher','CurrentUser')
+
+function Run-Payload([string]$ScriptFile,[string]$Label,[string]$Pin) {
+    $receipt = Join-Path $Root 'receipt.txt'
+    if (Test-Path -LiteralPath $receipt) { Remove-Item -LiteralPath $receipt }
+    $check = Get-AuthenticodeSignature -LiteralPath $ScriptFile
+    $matchesPin = $check.Status -eq 'Valid' -and $check.SignerCertificate.Thumbprint -ceq $Pin
+    $options = @{
+        FilePath=(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+        ArgumentList=('-NoProfile -NonInteractive -ExecutionPolicy AllSigned -File "'+$ScriptFile+'"')
+        PassThru=$true
+        Wait=$true
+        WindowStyle='Hidden'
+        RedirectStandardOutput=(Join-Path $Root 'payload.out')
+        RedirectStandardError=(Join-Path $Root 'payload.err')
+    }
+    $child = Start-Process @options
+    $ran = $child.ExitCode -eq 0 -and (Test-Path -LiteralPath $receipt)
+    if ($ran) { $ran = (Get-Content -LiteralPath $receipt -Raw).Trim() -ceq $Label }
+    return @{Runs=$ran; PinValid=$matchesPin; Authenticode=$check.Status.ToString()}
+}
+
+try {
+    $trust.Open('ReadWrite')
+    $publishers.Open('ReadWrite')
+    foreach ($label in @('first','renewed')) {
+        $certOptions=@{
+            Type='CodeSigningCert'
+            Subject=('CN=AuthWire B03.5 disposable '+$label)
+            CertStoreLocation='Cert:\CurrentUser\My'
+            KeyAlgorithm='RSA'
+            KeyLength=3072
+            Provider='Microsoft Software Key Storage Provider'
+            KeyExportPolicy='NonExportable'
+            HashAlgorithm='SHA256'
+            NotAfter=(Get-Date).AddHours(2)
+        }
+        $signers += New-SelfSignedCertificate @certOptions
+    }
+    $old,$new = $signers
+    $trust.Add($old)
+    $publishers.Add($old)
+    $oldScript = Join-Path $Root 'old.ps1'
+    $newScript = Join-Path $Root 'renewed.ps1'
+    [IO.File]::WriteAllText($oldScript, '[IO.File]::WriteAllText((Join-Path $PSScriptRoot ''receipt.txt''),''old'')', [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText($newScript, '[IO.File]::WriteAllText((Join-Path $PSScriptRoot ''receipt.txt''),''renewed'')', [Text.Encoding]::Unicode)
+    $result.Stage = 'sign'
+    $null = Set-AuthenticodeSignature -FilePath $oldScript -Certificate $old -HashAlgorithm SHA256
+    $null = Set-AuthenticodeSignature -FilePath $newScript -Certificate $new -HashAlgorithm SHA256
+    $result.Stage = 'before_overlap'
+    $result.Tests.Original = Run-Payload $oldScript old $old.Thumbprint
+    $result.Tests.NewUntrusted = Run-Payload $newScript renewed $new.Thumbprint
+    $result.Stage = 'overlap'
+    $trust.Add($new)
+    $publishers.Add($new)
+    $result.Tests.OldDuringOverlap = Run-Payload $oldScript old $old.Thumbprint
+    $result.Tests.NewDuringOverlap = Run-Payload $newScript renewed $new.Thumbprint
+    $result.Tests.NewWithOldPin = Run-Payload $newScript renewed $old.Thumbprint
+    $result.Stage = 'retire_previous'
+    $publishers.Remove($old)
+    $trust.Remove($old)
+    $result.Tests.OldAfterRetirement = Run-Payload $oldScript old $old.Thumbprint
+    $result.Tests.NewAfterRetirement = Run-Payload $newScript renewed $new.Thumbprint
+    $result.Passed = $result.Tests.Original.Runs -and $result.Tests.Original.PinValid -and
+        !$result.Tests.NewUntrusted.Runs -and !$result.Tests.NewUntrusted.PinValid -and
+        $result.Tests.OldDuringOverlap.Runs -and $result.Tests.OldDuringOverlap.PinValid -and
+        $result.Tests.NewDuringOverlap.Runs -and $result.Tests.NewDuringOverlap.PinValid -and
+        !$result.Tests.NewWithOldPin.PinValid -and !$result.Tests.OldAfterRetirement.Runs -and
+        $result.Tests.NewAfterRetirement.Runs -and $result.Tests.NewAfterRetirement.PinValid
+    $result.Stage = 'measured'
+} catch {
+    $result.ErrorType = $_.Exception.GetType().Name
+    $result.ErrorLine = $_.InvocationInfo.ScriptLineNumber
+} finally {
+    foreach ($certificate in $signers) {
+        $trust.Remove($certificate)
+        $publishers.Remove($certificate)
+        Remove-Item -LiteralPath ('Cert:\CurrentUser\My\'+$certificate.Thumbprint) -DeleteKey -ErrorAction SilentlyContinue
+        $certificate.Dispose()
+    }
+    $trust.Close()
+    $publishers.Close()
+    $result | ConvertTo-Json -Depth 6 -Compress
+}
+Remove-Item -LiteralPath $Root -Recurse -Force
+if (!$result.Passed) { throw 'Authenticode rollover proof did not pass.' }
