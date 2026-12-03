@@ -44,7 +44,48 @@ s.serve_forever()`;
   for(const width of [390,1366,1920]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'overflow '+width);if(width===390&&process.env.KANAME_UI_ARTIFACTS)await page.screenshot({path:path.join(process.env.KANAME_UI_ARTIFACTS,'dashboard-analytics-mobile.png'),fullPage:true,animations:'disabled'});}
   await page.setViewportSize({width:1440,height:1100});await page.route('**/api/dashboard*',r=>r.fulfill({status:503,json:{error:'STORE_BUSY'}}));await page.locator('#dashboard-refresh').click();await page.waitForFunction(()=>!dashboardLoading&&document.querySelector('#dashboard-feedback').textContent.includes('alınamadı'));assert.equal(await page.locator('#workspace').isVisible(),true);assert.equal(await page.locator('#dashboard-accept').textContent(),'—');await page.unroute('**/api/dashboard*');
   await page.locator('#dashboard-refresh').click();await page.waitForFunction(()=>!dashboardLoading&&dashboardData?.events?.total===205);
-  let release,seen;const gate=new Promise(r=>release=r),started=new Promise(r=>seen=r);await page.route('**/api/dashboard*',async r=>{seen();await gate;await r.continue();});await page.evaluate(()=>{window.dashboardFixturePending=loadDashboard();});await started;await page.locator('#account-toggle').click();await page.locator('#logout').click();release();await page.evaluate(()=>window.dashboardFixturePending);assert.equal(await page.evaluate(()=>dashboardData),null);assert.equal(await page.locator('#dashboard-accept').textContent(),'—');assert.deepEqual(errors,[]);assert.equal(actions,0);
+  // Buffer a successful response, then deliver it only after logout has completed.
+  const dashboardURL = '**/api/dashboard?*';
+  let releaseResponse, captureResponse, captureError;
+  const releaseGate = new Promise(resolve => { releaseResponse = resolve; });
+  const captured = new Promise((resolve, reject) => { captureResponse = resolve; captureError = reject; });
+  await page.route(dashboardURL, async route => {
+    let response;
+    try {
+      response = await route.fetch({timeout: 5000});
+    } catch (error) {
+      captureError(error);
+      await route.abort();
+      return;
+    }
+    captureResponse(response.status());
+    await releaseGate;
+    await route.fulfill({response});
+  }, {times: 1});
+  let delivered;
+  try {
+    await Promise.all([
+      page.waitForRequest(dashboardURL),
+      page.evaluate(() => { window.dashboardFixturePending = loadDashboard(); }),
+      captured.then(status => assert.equal(status, 200)),
+    ]);
+    await page.locator('#account-toggle').click();
+    const [logout] = await Promise.all([
+      page.waitForResponse('**/api/auth/logout'),
+      page.locator('#logout').click(),
+    ]);
+    assert.equal(logout.status(), 200);
+    await page.locator('#workspace').waitFor({state: 'hidden'});
+    delivered = page.waitForResponse(dashboardURL);
+  } finally {
+    releaseResponse();
+  }
+  assert.equal((await delivered).status(), 200);
+  await page.evaluate(() => window.dashboardFixturePending);
+  assert.equal(await page.evaluate(() => dashboardData), null);
+  assert.equal(await page.locator('#dashboard-accept').textContent(), '—');
+  assert.deepEqual(errors, []);
+  assert.equal(actions, 0);
   console.log('AUTHWIRE_DASHBOARD_UI_OK '+JSON.stringify({full_aggregate:true,filtered_snapshot_drilldown:true,time_filter:true,six_periods:true,unified_navy_stats:true,no_pink_top_borders:true,pink_heatmap:true,compact_header:true,paired_columns:true,aggregated_bar_totals:true,responsive:true,read_failure_preserves_session:true,logout_discards_pending:true,actions_executed:actions}));
  }finally{if(browser)await browser.close();child.kill();await new Promise(r=>child.once('exit',r));fs.rmSync(temp,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
