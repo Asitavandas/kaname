@@ -4,6 +4,7 @@ Only native FreeRADIUS certificate fields and the actual packet source IP are
 accepted as authorization inputs. Outer identity and NAS-IP-Address attributes
 are never trusted. Any integration error fails closed.
 """
+import os
 from pathlib import Path
 
 from cryptography import x509
@@ -12,7 +13,7 @@ from cryptography.hazmat.primitives import hashes
 from .operations import Operations
 from .policy import Decision
 from .radius import CertificateReference, TLSAuthorization, freeradius_result
-from .radius_directory import LiveDirectory
+from .radius_directory import ConnectorDirectory, LiveDirectory
 from .radius_registry import CertificateRegistry
 from .store import Store
 
@@ -50,7 +51,17 @@ def client_context(operations, source_ip):
     return matches[0]['access_type']
 
 
-def decision_for_pairs(pairs, *, state=STATE, directory_factory=LiveDirectory):
+def runtime_directory(operations):
+    mode = os.environ.get('AUTHWIRE_RADIUS_DIRECTORY_BACKEND', 'ldap')
+    if mode == 'ldap':
+        return LiveDirectory(operations)
+    if mode == 'connector':
+        from .connector_directory_jobs import ConnectorDirectoryJobs
+        return ConnectorDirectory(operations, ConnectorDirectoryJobs(operations).lookup)
+    raise ValueError('Invalid RADIUS directory backend')
+
+
+def decision_for_pairs(pairs, *, state=STATE, directory_factory=runtime_directory):
     store = Store(state)
     operations = Operations(store)
     source_ip = scalar(pairs, 'Packet-Src-IP-Address')

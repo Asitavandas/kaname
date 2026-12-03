@@ -61,3 +61,28 @@ class LiveDirectory:
             if connection is not None:
                 connection['password'] = ''
             self.lock.release()
+
+
+class ConnectorDirectory:
+    """Selected Connector reader. Does not open the LDAP vault."""
+
+    def __init__(self, operations, reader):
+        self.store, self.reader = operations.store, reader
+
+    def lookup(self, domain, guid):
+        try:
+            object_id(guid)
+            if domain != dns_name(domain):
+                raise DirectoryUnavailable()
+            current = self.store.snapshot()
+            if not current['config'] or current['config']['ad_domain'] != domain:
+                raise DirectoryUnavailable()
+            account = self.reader(domain, guid, current['revision'])
+            if self.store.snapshot()['revision'] != current['revision']:
+                raise DirectoryUnavailable()
+            if account is not None and (type(account) is not CurrentDirectoryAccount or
+                    (account.domain, account.object_guid) != (domain, guid)):
+                raise DirectoryUnavailable()
+            return account
+        except (DirectoryError, ValidationError, ValueError, TypeError, KeyError, OSError, sqlite3.Error):
+            raise DirectoryUnavailable() from None

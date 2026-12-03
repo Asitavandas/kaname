@@ -38,6 +38,7 @@ from .admin import AdminStore, AdminError, COOKIE, TTL, IDLE, RESOURCES, permits
 
 STATIC = Path(__file__).parent / 'static'
 STAGING_WRITE_PROBE_PATH = '/api/connector/v1/staging-write/poll'
+DIRECTORY_PEER_PATHS = {'/api/connector/v1/directory/poll', '/api/connector/v1/directory/result'}
 ASSETS = {'/deployment.js': ('deployment.js','application/javascript'), '/user-enrollment.js': ('user-enrollment.js','application/javascript'), '/dashboard.js': ('dashboard.js','application/javascript'), '/device.js': ('device.js','application/javascript'), '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'application/javascript'),
           '/audit.js': ('audit.js','application/javascript'),
           '/access-events.js': ('access-events.js','application/javascript'),
@@ -111,6 +112,11 @@ class DevelopmentServer(ThreadingHTTPServer):
         self.connector_peer_lock = threading.Lock()
         self.connector_peer_gate = threading.BoundedSemaphore(4)
         self.connector_peer_rates = {}
+        self.connector_directory_gate = threading.BoundedSemaphore(2)
+        self.connector_directory = None
+        if self.tls and os.environ.get('AUTHWIRE_RADIUS_DIRECTORY_BACKEND') == 'connector':
+            from .connector_directory_jobs import ConnectorDirectoryJobs
+            self.connector_directory = ConnectorDirectoryJobs(self.operations, self.web_certificate)
         self.staging_write_probe = staging_write_probe
         self.users = None
         self.user_sessions = None
@@ -458,18 +464,24 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.server.tls or self.headers.get('Host') not in self.server.hosts or
             any(self.headers.get(h) is not None for h in ('Origin','Cookie','Authorization'))):
             self.respond(403, {'error':'CONNECTOR_REQUEST_REJECTED'}); return
-        import time
+        directory_peer = self.path in DIRECTORY_PEER_PATHS
+        if directory_peer and self.server.connector_directory is None:
+            self.respond(404, {'error': 'NOT_FOUND'})
+            return
+        gate = self.server.connector_directory_gate if directory_peer else self.server.connector_peer_gate
+        limit = 90 if directory_peer else 30
         with self.server.connector_peer_lock:
             now = time.monotonic()
             rates = {k:v for k,v in self.server.connector_peer_rates.items() if now-v[0] < 60}
-            source = self.client_address[0]
-            busy = (source not in rates and len(rates) >= 64) or rates.get(source,(now,0))[1] >= 30
+            source = (self.client_address[0], directory_peer)
+            category_full = sum(key[1] == directory_peer for key in rates) >= 64
+            busy = (source not in rates and category_full) or rates.get(source, (now, 0))[1] >= limit
             if not busy:
                 start, count = rates.get(source,(now,0)); rates[source]=(start,count+1)
             self.server.connector_peer_rates = rates
         if busy:
             self.respond(429, {'error':'CONNECTOR_BUSY'}); return
-        if not self.server.connector_peer_gate.acquire(blocking=False):
+        if not gate.acquire(blocking=False):
             self.respond(429, {'error':'CONNECTOR_BUSY'}); return
         try:
             from .connector_channel import ChannelError
@@ -479,11 +491,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.headers.get_content_type() != 'application/json'):
                 raise ValueError()
             size = int(self.headers.get('Content-Length','0'))
-            if not 1 <= size <= (32768 if self.path == '/api/connector/v1/staging-preview/result' else 4096): raise ValueError()
+            large_results = {'/api/connector/v1/staging-preview/result', '/api/connector/v1/directory/result'}
+            if not 1 <= size <= (32768 if self.path in large_results else 4096): raise ValueError()
             raw = self.rfile.read(size); self.body_read = True
             if len(raw) != size: raise ValueError()
             registry = self.connector_services()
-            if self.path == STAGING_WRITE_PROBE_PATH and self.server.staging_write_probe:
+            if directory_peer:
+                jobs = self.server.connector_directory
+                result = jobs.poll(raw) if self.path.endswith('/poll') else jobs.complete(raw)
+            elif self.path == STAGING_WRITE_PROBE_PATH and self.server.staging_write_probe:
                 from .deployment_candidates import DeploymentCandidates
                 from .staging_write_jobs import StagingWriteJobs
                 result = StagingWriteJobs(DeploymentCandidates(registry, self.server.deployment)).probe(raw)
@@ -521,13 +537,13 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200,result)
         except ImportError:
             self.respond(503, {'error':'CONNECTOR_SERVICE_UNAVAILABLE'})
-        except (ValueError, TypeError, KeyError, OSError):
+        except (DirectoryError, ValueError, TypeError, KeyError, OSError):
             # Never disclose configured identity, key, phase, or trust state to a peer.
             self.respond(403, {'error':'CONNECTOR_REQUEST_REJECTED'})
         except sqlite3.Error as error:
             self.store_error(error)
         finally:
-            self.server.connector_peer_gate.release()
+            gate.release()
 
     def connector_job_services(self):
         registry = self.connector_services()
@@ -1029,7 +1045,7 @@ class Handler(BaseHTTPRequestHandler):
             self.staging_write_admin(write=True); return
         if self.path in {'/api/deployment/candidates/preview','/api/deployment/candidates/record','/api/deployment/candidates/verify/preview','/api/deployment/candidates/verify/create','/api/deployment/candidates/scope/preview','/api/deployment/candidates/scope/create','/api/deployment/candidates/combined/preview','/api/deployment/candidates/combined/create','/api/deployment/candidates/combined-scope/preview','/api/deployment/candidates/combined-scope/create','/api/deployment/candidates/staging-preview/preview','/api/deployment/candidates/staging-preview/create'}:
             self.deployment_candidate_admin(write=True); return
-        if self.path == STAGING_WRITE_PROBE_PATH and self.server.staging_write_probe:
+        if (self.path == STAGING_WRITE_PROBE_PATH and self.server.staging_write_probe) or self.path in DIRECTORY_PEER_PATHS:
             self.connector_peer(); return
         if self.path in {'/api/connector/v1/challenge','/api/connector/v1/health','/api/connector/v1/jobs/poll','/api/connector/v1/jobs/result','/api/connector/v1/candidates/poll','/api/connector/v1/candidates/result','/api/connector/v1/scope/poll','/api/connector/v1/scope/result','/api/connector/v1/combined/poll','/api/connector/v1/combined/result','/api/connector/v1/combined-scope/poll','/api/connector/v1/combined-scope/result','/api/connector/v1/staging-preview/poll','/api/connector/v1/staging-preview/result'}:
             self.connector_peer(); return
@@ -1262,4 +1278,3 @@ class Handler(BaseHTTPRequestHandler):
             self.store_error(error)
         except OSError:
             self.respond(503, {'error': 'STORE_UNAVAILABLE'})
-
