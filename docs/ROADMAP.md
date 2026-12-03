@@ -1,5 +1,29 @@
 # AuthWire — güncel çalışma planı
 
+## 3 Aralık 2026 · Temel ürün önceliği ve olay kayıtları
+
+### İş sırası
+
+Önce temel ürünün açık kabul adımlarını kapat. Yetki, saha penceresi veya altyapı bekleyen adımların yanında ilerleyebilen diğer temel adımı seç. Bir temel kabul için gerekli olan geliştirme bağımlılığını o kabule yetecek kapsamda ele al. Geliştirme paketlerinin geri kalanını temel kabullerden sonra sırala.
+
+### Panel olay kayıtları · G07 kapsamı, temel ürün sonrasında
+
+Mevcut işlem geçmişi, RADIUS erişim kayıtları ve B11 Accounting kanıtlarını temel al. Panel, aşağıdaki kayıt kategorilerine ayrı görünümler sunacak.
+
+| Görünüm | İlk kapsam |
+| --- | --- |
+| Sistem olayları (System Events) | Servis başlatma ve durdurma, güncelleme, yedek, geri yükleme, bakım görevi, hata ve toparlanma. |
+| Güvenlik olayları (Security Events) | Yönetici giriş ve çıkışı, başarısız giriş, yetki reddi, rol ve yetki değişikliği, güven zinciri uyarısı. |
+| Ağ erişim olayları | RADIUS izin ve ret, VLAN sonucu, Accounting başlangıç, ara güncelleme ve bitiş. |
+| Değişiklik ve denetim | Politika, cihaz, VLAN ve bağlantı ayarı değişiklikleri. Aktör, hedef ve güvenle gösterilebilen değişiklik özeti. |
+| Sertifika ve dağıtım | Kayıt, yenileme, iptal, CRL yayını, imzalı paket ve GPO aşamalarının sonucu. |
+
+Her kayıtta zaman, önem, kaynak, olay, aktör veya servis, hedef, sonuç ve anlaşılır bir neden göster. İlgili olayları işlem kimliğiyle birbirine bağla. Bilgi kaynağının göndermediği alanı boş veya bilinmiyor göster. İstek ile tamamlanmış sonucu ayrı olay olarak kaydet.
+
+Kategori, tarih, kaynak, önem ve sonuç filtreleri, aranabilir olay ayrıntısı ve yetkiye bağlı dışa aktarma sağla. Yetki, parola, özel anahtar, paylaşılan sır ve oturum belirteci gibi hassas alanları kayıt kapsamı dışında tut. Güvenlik ve denetim verisine rol bazında erişim, kayıt bütünlüğü, kategoriye uygun saklama ve arşivleme kararlarını doğrula.
+
+Kabulde her kategori için başarılı ve başarısız bir temsilî akış çalıştır. Olayların doğru görünümde, anlaşılır sonuçla ve aynı işlem kimliği üzerinden izlenebildiğini doğrula. Rol sınırlarını, hassas alanların gizliliğini, mevcut kayıtların okunabilirliğini ve saklama davranışını kontrol et. Bu iş G07 altında planlanır.
+
 ## 23 Kasım 2026 — G01 canlı gözlem gecikmesi düzeltildi ve kalıcı teslim edildi
 
 **61/94 tamam,33 açık: 11 temel+22 geliştirme; G012/5,B065/5,G055/5.** Aynı AllSigned/gMSA okuma algoritmasının yetki üretmeyen tanısında 4.347ms gözlem tam saniye sınırında expired oldu; ilk GPO raporu2.203ms ölçüldü. fdc44617 hazırlığı checked_at öncesine alır ve raporu atar; iki yeni tam AD/GPO/ACL okuması sürer. Gerçek imzalı salt okunur kabul: canlı1.549ms, ebeveyn11.702ms, çıkış0. 5s/15s ve özgün yetki süreleri korunur.
