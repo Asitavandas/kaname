@@ -4,6 +4,8 @@ Historical archive/file pins stay exact when the current product advances.
 Current service source pin validation is independent of these fixtures.
 """
 FROZEN = {
+    'ConnectorServiceRuntime.ps1': 'connector-runtime-dev45.ps1',
+    'ConnectorChannelTypes.ps1': 'connector-channel-types-dev45.ps1',
     'CombinedStagingPreview.ps1': 'combined-staging-preview-dev45.ps1',
     'ConnectorServiceUpgrade.ps1': 'connector-upgrade-dev45.ps1',
     'ConnectorServiceHost.cs': 'connector-host-dev45.cs',
