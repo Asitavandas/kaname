@@ -20,7 +20,7 @@ Mevcut işlem geçmişi, RADIUS erişim kayıtları ve B11 Accounting kanıtlar�
 
 Her kayıtta zaman, önem, kaynak, olay, aktör veya servis, hedef, sonuç ve anlaşılır bir neden göster. İlgili olayları işlem kimliğiyle birbirine bağla. Bilgi kaynağının göndermediği alanı boş veya bilinmiyor göster. İstek ile tamamlanmış sonucu ayrı olay olarak kaydet.
 
-Kategori, tarih, kaynak, önem ve sonuç filtreleri, aranabilir olay ayrıntısı ve yetkiye bağlı dışa aktarma sağla. Yetki, parola, özel anahtar, paylaşılan sır ve oturum belirteci gibi hassas alanları kayıt kapsamı dışında tut. Güvenlik ve denetim verisine rol bazında erişim, kayıt bütünlüğü, kategoriye uygun saklama ve arşivleme kararlarını doğrula.
+Kategori, tarih, kaynak, önem ve sonuç filtreleri, aranabilir olay ayrıntısı ve yetkiye bağlı dışa aktarma sağla. Parola, özel anahtar, paylaşılan sır ve oturum belirteci gibi hassas alanları kayıt kapsamı dışında tut. Güvenlik ve denetim verisine rol bazında erişim, kayıt bütünlüğü, kategoriye uygun saklama ve arşivleme kararlarını doğrula.
 
 Kabulde her kategori için başarılı ve başarısız bir temsilî akış çalıştır. Olayların doğru görünümde, anlaşılır sonuçla ve aynı işlem kimliği üzerinden izlenebildiğini doğrula. Rol sınırlarını, hassas alanların gizliliğini, mevcut kayıtların okunabilirliğini ve saklama davranışını kontrol et. Bu iş G07 altında planlanır.
 
