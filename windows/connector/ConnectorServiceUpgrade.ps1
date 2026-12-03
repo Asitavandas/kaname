@@ -156,9 +156,10 @@ function Restore-AuthWireUpgrade {
  Write-AuthWireUpgradeJournal $Journal $Record 'rolled_back'
 }
 function Get-AuthWireUpgradeTargetConfig {
- param($Current,[guid]$ReleaseId,[int]$WritePilotPort)
+ param($Current,[guid]$ReleaseId,[int]$WritePilotPort,[switch]$EnableDirectoryLookup)
  $target=$Current|ConvertTo-Json -Depth 6|ConvertFrom-Json
  $target.ReleaseId=$ReleaseId.ToString('D')
+ if($EnableDirectoryLookup){$target|Add-Member -NotePropertyName DirectoryLookupEnabled -NotePropertyValue $true -Force}
  if($WritePilotPort){
   $target|Add-Member -NotePropertyName WriteSchedulerEnabled -NotePropertyValue $true -Force
   $target|Add-Member -NotePropertyName WritePilotPort -NotePropertyValue $WritePilotPort -Force
@@ -167,7 +168,7 @@ function Get-AuthWireUpgradeTargetConfig {
  return $target
 }
 function Invoke-AuthWireServiceUpgradeCore {
- param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspect',[guid]$ConnectorId,[guid]$ExpectedCurrentRelease,[guid]$NewReleaseId,[string]$PublisherThumbprint,[string]$SourceDirectory=$PSScriptRoot,[ValidateRange(1024,65535)][int]$WritePilotPort)
+ param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspect',[guid]$ConnectorId,[guid]$ExpectedCurrentRelease,[guid]$NewReleaseId,[string]$PublisherThumbprint,[string]$SourceDirectory=$PSScriptRoot,[ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup)
  Assert-AuthWireServiceAdmin;Initialize-AuthWireUpgradeNative
  if($ConnectorId -eq [guid]::Empty -or $ExpectedCurrentRelease -eq [guid]::Empty -or $NewReleaseId -eq [guid]::Empty -or $ExpectedCurrentRelease -eq $NewReleaseId){throw 'CONNECTOR_UPGRADE_RELEASE_REJECTED'}
  $root=Join-Path $env:ProgramW6432 ('AuthWire-Connector-'+$ConnectorId.ToString('N'))
@@ -187,7 +188,7 @@ function Invoke-AuthWireServiceUpgradeCore {
    if($v.Format -ne 1 -or $v.ConnectorId -cne $ConnectorId.ToString('D') -or $v.OldConfig.ReleaseId -cne $ExpectedCurrentRelease.ToString('D') -or $v.NewConfig.ReleaseId -cne $NewReleaseId.ToString('D')){throw 'CONNECTOR_UPGRADE_JOURNAL_REJECTED'}
    Assert-AuthWireServiceConfig $v.OldConfig;Assert-AuthWireServiceConfig $v.NewConfig
    if($v.OldConfig.RootPath -cne $root -or $v.NewConfig.RootPath -cne $root -or $v.OldConfig.PublisherThumbprint -cne $PublisherThumbprint -or $v.NewConfig.PublisherThumbprint -cne $PublisherThumbprint){throw 'CONNECTOR_UPGRADE_JOURNAL_REJECTED'}
-   $expected=Get-AuthWireUpgradeTargetConfig $v.OldConfig $NewReleaseId $WritePilotPort
+   $expected=Get-AuthWireUpgradeTargetConfig $v.OldConfig $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup
    if(($expected|ConvertTo-Json -Depth 6 -Compress) -cne ($v.NewConfig|ConvertTo-Json -Depth 6 -Compress)){throw 'CONNECTOR_UPGRADE_CONFIG_CHANGED'}
    $record=@{};foreach($p in $v.PSObject.Properties){$record[$p.Name]=$p.Value}
   }
@@ -201,7 +202,7 @@ function Invoke-AuthWireServiceUpgradeCore {
    $s=Get-AuthWireUpgradeService $old
    if($s.State -cne 'Running'){throw 'CONNECTOR_UPGRADE_RUNNING_SERVICE_REQUIRED'}
    if($record -and $record.Phase -notin @('prepared','rolled_back')){throw 'CONNECTOR_UPGRADE_INTERRUPTED_REQUIRES_ROLLBACK_REVIEW'}
-   $new=Get-AuthWireUpgradeTargetConfig $old $NewReleaseId $WritePilotPort
+   $new=Get-AuthWireUpgradeTargetConfig $old $NewReleaseId $WritePilotPort -EnableDirectoryLookup:$EnableDirectoryLookup
    if($Mode -eq 'Prepare' -and $WritePilotPort -and -not (Get-AuthWireConnectorWriteJournalReadiness $new).Ready){
     throw 'CONNECTOR_UPGRADE_WRITE_JOURNAL_NOT_READY'
    }

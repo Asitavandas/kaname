@@ -5,13 +5,13 @@ param([ValidateSet('Inspect','Prepare','Apply','Rollback')][string]$Mode='Inspec
  [Parameter(Mandatory=$true)][guid]$ExpectedCurrentRelease,
  [Parameter(Mandatory=$true)][guid]$NewReleaseId,
  [Parameter(Mandatory=$true)][ValidatePattern('^[0-9A-F]{40}$')][string]$PublisherThumbprint,
- [ValidateRange(1024,65535)][int]$WritePilotPort)
+ [ValidateRange(1024,65535)][int]$WritePilotPort,[switch]$EnableDirectoryLookup)
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2
 # Generated reviewed source pins; customer input cannot expand the executor.
 $reviewed=@{
- 'ConnectorServiceRuntime.ps1'='7F621C13DA00434CFCE0C0A8203EAED4B871E023C284DC2DF22113D992796457'
+ 'ConnectorServiceRuntime.ps1'='1F0467F7526175C60E9EE2DECF41AB27B2BE1179068CE81928F78677510D68CD'
  'Compare-AuthWireSigningKeyAcl.ps1'='EA8D67AC4F7673654C24BEE7B59AAF6D50F0427BDAC6D05C535CD5D2D47E8734'
- 'ConnectorChannelTypes.ps1'='8CA28590A49A7A48DBA1CC7413AFA0CDF7844435EF532A0E028209FB4F7E4AAB'
+ 'ConnectorChannelTypes.ps1'='37F77D761B0E03C2346B70F47F2293566422823826BE152E1F4801995E925A4C'
  'ConnectorChannelKey.ps1'='D6F0D2CEBDE20B9016AC8BC1C1CDE566245A722AE447164FE55C946CFAD43BD6'
  'New-AuthWireConnectorHealthProof.ps1'='E8E369DCD0B60375EA2ADB672F904DDA217D22DB3BAB5A9B4981607E24958940'
  'Invoke-AuthWireConnectorHealth.ps1'='1A58B86580FF123D2CD253B774F015A9BBA747E5B072346786D6C133BED2122D'
@@ -31,6 +31,7 @@ $reviewed=@{
  'CombinedStagingPreview.ps1'='E64EA0E962CFE5B21EA5E74BDFB9693E047A557A0DFED3A820148BB1CA8EE610'
  'Invoke-AuthWireStagingPreviewJob.ps1'='949D805820F9C19AA2B42FF15C0CF1AF0D3D472A0D1E9984FF86E4C061C623A7'
  'Read-AuthWireCombinedStagingPreview.ps1'='2BE2E3CB48C3D10B2AB033F9952D846655271EA1E62487188186B938E449D534'
+ 'ConnectorDirectoryLookup.ps1'='FE961BEB2969712C31CA5ADFC4753059B655A9931F897A3FFA798E2BCEE8FD46'
  'ConnectorWriteServiceRuntime.ps1'='DD44B8392D868176676F5B4E7660008D9B2C90BBFF89D746C43124E35EE685DC'
  'StagingFilesystem.ps1'='EEA7B1523D53A85C019D6C61469B166CAEE6CBD101D304ED753B0CB24F27AA08'
  'StagingWritePreclaim.ps1'='749EE2F337254421EC6138F6378E951717BBB41F5B97B38DC214B503BBD8592C'
@@ -53,11 +54,11 @@ $reviewed=@{
  'Read-AuthWireRollbackPreflight.ps1'='F61CD09323E0A0AB7437406B69C6C98CE640BF57D52B639D3FE04934098C9603'
  'Invoke-AuthWireStagingWriteChild.ps1'='0AEA7D1380AC7284915491E8D528E401BBAAF7A8B5218B53BBDE998ED648AF0D'
  'Invoke-AuthWireRollbackChild.ps1'='7EC17843C66957CAC8BE8571675E8B952B9955F5E6509EBD5BB905294E0AE7B1'
- 'ConnectorServicePackage.ps1'='19ED12444AC3F502A4DC2146857DE37BEA6D93444EF1001B144FD74E822E0285'
+ 'ConnectorServicePackage.ps1'='D27CE392C6FC6352194F193BE72A14B81AC44D9B6118D0C00D905E2CAE29198D'
  'ConnectorServiceControl.ps1'='A6BA90BB2AABD1BB0AD12F649A0E7EABBEDC54776194042A538D5FE8FEC3F97D'
  'Install-AuthWireConnectorService.ps1'='B82C8CEF7B625092517136E6A7A05E8AE82EF97B6FD1D65DC78AD2C36C3B4C3E'
  'Initialize-AuthWireConnectorChannelKey.ps1'='836FC43FEACB286239E556A1E2339E8AB141F1FE8363BF243764C087DDB0EECE'
- 'ConnectorServiceUpgrade.ps1'='AD4587269FF186CBBAD546F82BEB41F46F4A48A2AAA8B094E8C2D6357DA1BB3E'
+ 'ConnectorServiceUpgrade.ps1'='D96AC098758C68478C8A0412298C88FCD58D60B5BE1214BF4926F0440AB6C534'
 }
 $locks=@()
 try{
@@ -77,7 +78,6 @@ try{
  foreach($file in @('ConnectorServicePackage.ps1','ConnectorServiceControl.ps1','ConnectorChannelKey.ps1','ConnectorChannelTypes.ps1','Compare-AuthWireSigningKeyAcl.ps1','New-AuthWireConnectorHealthProof.ps1','ConnectorServiceUpgrade.ps1')){. (Join-Path $PSScriptRoot $file)}
  $pilotArgs=@{}
  if($PSBoundParameters.ContainsKey('WritePilotPort')){$pilotArgs.WritePilotPort=$WritePilotPort}
+ if($EnableDirectoryLookup){$pilotArgs.EnableDirectoryLookup=$true}
  Invoke-AuthWireServiceUpgradeCore -Mode $Mode -ConnectorId $ConnectorId -ExpectedCurrentRelease $ExpectedCurrentRelease -NewReleaseId $NewReleaseId -PublisherThumbprint $PublisherThumbprint -SourceDirectory $PSScriptRoot @pilotArgs|ConvertTo-Json -Depth 6
 }finally{foreach($handle in $locks){$handle.Dispose()}}
-
-
