@@ -6,17 +6,38 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from kaname.server import DevelopmentServer
 from kaname.admin import AdminStore
 from kaname.store import Store
 from tools.linux_initialize import initialize, create_web_certificate
-from tools.linux_install import verified_files, hosts_with_dc, dns_name
+from tools.linux_install import InstallAttempt, verified_files, hosts_with_dc, dns_name
 from tools.linux_prepare import prepare
 from .helpers import policy
 
 
 class LinuxInstallTests(unittest.TestCase):
+    def test_recovery_retains_operator_edits_to_hosts_and_unit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hosts, unit = (Path(temporary) / name for name in ('hosts', 'kaname-lab.service'))
+            with patch('tools.linux_install.HOSTS', hosts), patch('tools.linux_install.UNIT', unit), \
+                 patch('tools.linux_install.checked') as run:
+                hosts.write_bytes(b'baseline\n')
+                attempt = InstallAttempt()
+                attempt.write_hosts(b'baseline\n', b'baseline\ncandidate\n')
+                hosts.write_bytes(b'baseline\ncandidate\noperator\n')
+                with self.assertRaisesRegex(RuntimeError, 'Hosts file changed'):
+                    attempt.recover()
+                self.assertEqual(hosts.read_bytes(), b'baseline\ncandidate\noperator\n')
+                attempt = InstallAttempt()
+                attempt.write_unit('candidate\n')
+                unit.write_text('operator\n')
+                with self.assertRaisesRegex(RuntimeError, 'service unit changed'):
+                    attempt.recover()
+                self.assertEqual(unit.read_text(), 'operator\n')
+                run.assert_not_called()
+
     def test_bootstrap_preserves_existing_configuration_policies_and_accounts(self):
         with tempfile.TemporaryDirectory() as temporary:
             initialize(temporary, 'lab.example', '192.0.2.10', 'kaname.lab.example')

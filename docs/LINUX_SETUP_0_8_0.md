@@ -30,8 +30,12 @@ DC'nin DNS hizmetinden domain SRV/A kayıtları okunarak bulunur. Parola alınma
 
 Araç Ubuntu 24.04 tabanını, kaynak hash'lerini, yerel listen IP/portunu ve mevcut
 kurulum çakışmasını denetler. İlk kurulum içindir; mevcut state/servis/hesabı
-silmez veya üzerine kurmaz. Başarısız kısmi kurulum manuel tanılama gerektirir;
-OS paket işlemlerinin transaction/rollback olduğu iddia edilmez.
+silmez veya üzerine kurmaz. Programın yakaladığı bir kurulum hatasında yeni
+AuthWire hizmeti ve hizmet hesabı kaldırılır. Bu denemeye ait dosyalar yöneticiye
+özel tanılama dizinlerine taşınır. Kurulum, kendisinin eklediği hosts kaydını
+dosya sonradan değişmediyse geri alır. Çakışma veya geri alma hatası bildirilirse
+çıktıdaki tanılama yollarıyla mevcut durum incelenir. Apt ile kurulan bağımlılıklar
+sistemde kalır.
 
 Kurulan OS paketleri: python3-venv, python3-ldap, krb5-user,
 libsasl2-modules-gssapi-mit, bind9-dnsutils, ca-certificates.
@@ -67,7 +71,7 @@ operatör tarayıcıdaki certificate fingerprint ile karşılaştırır ve yaln�
 bu lab sertifikasına güven verir. Bu sertifika EAP istemci enrollment CA'sı değildir.
 
 Servis başlatıldıktan sonra aynı cert'e güvenen HTTPS health check zorunludur.
-Başarısızsa yeni lab servisi durdurulur, state tanılama için korunur.
+Başarısızsa ilk kurulum geri alınır ve yeni state tanılama için saklanır.
 
 ## Operatör kabulü
 

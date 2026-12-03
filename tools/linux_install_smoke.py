@@ -8,8 +8,55 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from . import linux_install
 from .linux_prepare import prepare
+
+
+def check_failed_first_install(stage, prepared):
+    import grp
+    import pwd
+
+    before = linux_install.HOSTS.read_bytes()
+    directories = (linux_install.PRODUCT, linux_install.STATE, linux_install.SETTINGS)
+    existing = {path: set(path.parent.glob('.kaname-lab-failed-*')) for path in directories}
+    health = linux_install.healthy_panel
+
+    def inject_failed_health_check(listen):
+        if not health(listen):
+            raise AssertionError('Fresh HTTPS service did not start before injected failure')
+        return False
+
+    args = SimpleNamespace(source_digest=prepared['source_digest'], domain='fixture.invalid',
+                           dc_ip='127.0.0.1', dc_fqdn='dc01.fixture.invalid', listen_ip='127.0.0.1', name=None)
+    with patch.object(linux_install, '__file__', str(stage / 'tools/linux_install.py')), \
+         patch.object(linux_install, 'healthy_panel', side_effect=inject_failed_health_check):
+        try:
+            linux_install.install(args)
+        except RuntimeError as error:
+            assert 'Verified HTTPS health check failed. New AuthWire installation rolled back.' in str(error), str(error)
+        else:
+            raise AssertionError('First installation succeeded despite the failed health check')
+
+    assert linux_install.HOSTS.read_bytes() == before
+    assert not linux_install.UNIT.exists()
+    assert not Path('/etc/systemd/system/multi-user.target.wants/kaname-lab.service').is_symlink()
+    assert not any(path.exists() for path in directories)
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(linux_install.ACCOUNT)
+        except KeyError:
+            continue
+        raise AssertionError('Temporary service identity still exists')
+    for path, expected in zip(directories, ('source/kaname/server.py', 'kaname.sqlite3', 'web.key'), strict=True):
+        new = set(path.parent.glob('.kaname-lab-failed-*')) - existing[path]
+        assert len(new) == 1
+        diagnostic = new.pop()
+        assert diagnostic.stat().st_uid == 0 and diagnostic.stat().st_mode & 0o777 == 0o700
+        assert (diagnostic / path.name / expected).is_file()
+    print(json.dumps({'first_install_failed_health_rolled_back': True, 'private_diagnostics_saved': True}))
 
 
 def main():
@@ -32,6 +79,7 @@ def main():
         with tempfile.TemporaryDirectory() as temporary:
             stage = Path(temporary) / 'source'
             prepared = prepare(Path(__file__).resolve().parent.parent, stage)
+            check_failed_first_install(stage, prepared)
             result = subprocess.run(['/usr/bin/python3', str(stage / 'tools/linux_install.py'),
                 '--source-digest', prepared['source_digest'], '--domain', 'fixture.invalid',
                 '--dc-ip', '127.0.0.1', '--dc-fqdn', 'dc01.fixture.invalid', '--listen-ip', '127.0.0.1'],
@@ -82,7 +130,6 @@ def main():
             assert status == 200 and updated['pki_public']['root']['fingerprint_sha256'] == ca['root']['fingerprint_sha256']
             # Deliberate post-swap health failure must restore the exact prior
             # source directory and keep state/CA/admin credentials intact.
-            from unittest.mock import patch
             from . import linux_update
             previous_inode=Path('/opt/kaname-lab/source').stat().st_ino
             with patch('tools.linux_update.health',return_value=False), patch('tools.linux_update.time.sleep',return_value=None):

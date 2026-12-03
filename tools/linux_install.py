@@ -13,6 +13,7 @@ import re
 import socket
 import ssl
 import subprocess
+import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
@@ -21,6 +22,9 @@ STATE = Path('/var/lib/kaname-lab')
 SETTINGS = Path('/etc/kaname-lab')
 UNIT = Path('/etc/systemd/system/kaname-lab.service')
 ACCOUNT = 'kaname-lab'
+LOCK = Path('/run/kaname-lab-install.lock')
+HOSTS = Path('/etc/hosts')
+SYSTEMCTL = '/usr/bin/systemctl'
 
 
 def dns_name(value):
@@ -141,8 +145,99 @@ WantedBy=multi-user.target
 '''
 
 
+def file_identity(path):
+    info = path.lstat()
+    return info.st_dev, info.st_ino
+
+
+class InstallAttempt:
+    def __init__(self):
+        self.directories = []
+        self.unit_identity = None
+        self.unit_content = None
+        self.start_attempted = False
+        self.account_attempted = False
+        self.account = None
+        self.hosts = None
+        self.saved = []
+
+    def mkdir(self, path, mode):
+        path.mkdir(mode=mode)
+        self.directories.append((path, file_identity(path)))
+
+    def write_unit(self, content):
+        self.unit_content = content.encode('utf-8')
+        with UNIT.open('xb') as handle:
+            self.unit_identity = file_identity(UNIT)
+            handle.write(self.unit_content)
+        UNIT.chmod(0o644)
+
+    def write_hosts(self, previous, updated):
+        if previous == updated:
+            return
+        if HOSTS.read_bytes() != previous:
+            raise ValueError('Hosts file changed during installation')
+        self.hosts = (file_identity(HOSTS), previous, updated)
+        HOSTS.write_bytes(updated)
+
+    def remove_account(self):
+        import grp
+        import pwd
+
+        if self.account is None:
+            for lookup in (pwd.getpwnam, grp.getgrnam):
+                try:
+                    lookup(ACCOUNT)
+                except KeyError:
+                    continue
+                raise RuntimeError('Account creation failed with a remaining account or group; manual recovery required')
+            return
+        account = pwd.getpwnam(ACCOUNT)
+        group = grp.getgrnam(ACCOUNT)
+        if account != self.account or group.gr_gid != account.pw_gid or group.gr_mem or any(
+                other.pw_gid == account.pw_gid and other.pw_name != ACCOUNT for other in pwd.getpwall()):
+            raise RuntimeError('New service account or group changed; manual recovery required')
+        checked(['/usr/sbin/userdel', ACCOUNT])
+        # Some hosts retain private groups after userdel.
+        try:
+            group = grp.getgrnam(ACCOUNT)
+        except KeyError:
+            return
+        if group.gr_gid != account.pw_gid or group.gr_mem or any(
+                other.pw_gid == account.pw_gid for other in pwd.getpwall()):
+            raise RuntimeError('New service group changed; manual recovery required')
+        checked(['/usr/sbin/groupdel', ACCOUNT])
+
+    def recover(self):
+        if self.unit_identity is not None:
+            if file_identity(UNIT) != self.unit_identity or UNIT.read_bytes() != self.unit_content:
+                raise RuntimeError('New service unit changed; manual recovery required')
+            if self.start_attempted:
+                checked([SYSTEMCTL, 'stop', UNIT.name])
+                checked([SYSTEMCTL, 'disable', UNIT.name])
+            UNIT.unlink()
+            checked([SYSTEMCTL, 'daemon-reload'])
+        if self.hosts is not None:
+            identity, previous, updated = self.hosts
+            if file_identity(HOSTS) != identity:
+                raise RuntimeError('Hosts file replaced during the installation; manual recovery required')
+            current = HOSTS.read_bytes()
+            if current == updated:
+                HOSTS.write_bytes(previous)
+            elif current != previous:
+                raise RuntimeError('Hosts file changed after installation wrote it; manual recovery required')
+        if self.account_attempted:
+            self.remove_account()
+        for path, identity in reversed(self.directories):
+            if file_identity(path) != identity:
+                raise RuntimeError(f'New installation path changed: {path}')
+            diagnostic = Path(tempfile.mkdtemp(prefix='.kaname-lab-failed-', dir=path.parent))
+            self.saved.append(path.rename(diagnostic / path.name))
+
+
 def install(args):
-    import pwd
+    import fcntl
+
     domain, dc = dns_name(args.domain), str(ipaddress.IPv4Address(args.dc_ip))
     name, listen = dns_name(args.name or 'kaname.' + domain), str(ipaddress.IPv4Address(args.listen_ip))
     if ipaddress.ip_address(listen).is_unspecified or ipaddress.ip_address(listen).is_multicast:
@@ -157,20 +252,39 @@ def install(args):
     release = Path('/etc/os-release').read_text()
     if not re.search(r'^ID=ubuntu$', release, re.M) or not re.search(r'^VERSION_ID="24\.04"$', release, re.M):
         raise ValueError('This lab installer targets Ubuntu 24.04 only')
-    if PRODUCT.exists() or UNIT.exists() or STATE.exists() or SETTINGS.exists():
+    with os.fdopen(os.open(LOCK, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600), 'rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('Another first installation is already running') from None
+        return install_locked(args, files, domain, dc, name, listen)
+
+
+def install_locked(args, files, domain, dc, name, listen):
+    import grp
+    import pwd
+
+    if any(path.exists() or path.is_symlink() for path in (PRODUCT, UNIT, STATE, SETTINGS)):
         raise ValueError('Existing installation preserved. This first-install command does not upgrade or reset state.')
+    if checked([SYSTEMCTL, 'show', UNIT.name, '--property=LoadState', '--value'],
+               capture_output=True, text=True).stdout.strip() != 'not-found':
+        raise ValueError('Existing service unit preserved; manual review required')
     # Confirm the selected address belongs to this machine before installing.
     test_socket = socket.socket()
     try: test_socket.bind((listen, 0))
     finally: test_socket.close()
     with socket.socket() as port:
+        # Match the panel listener so a closed HTTPS connection in TIME_WAIT
+        # does not prevent retrying a rolled-back installation.
+        port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         port.bind((listen, 8765))
-    try:
-        pwd.getpwnam(ACCOUNT)
-    except KeyError:
-        pass
-    else:
-        raise ValueError('Existing service account preserved; manual review required')
+        port.listen(1)
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(ACCOUNT)
+        except KeyError:
+            continue
+        raise ValueError('Existing service account or group preserved; manual review required')
     env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'}
     checked(['/usr/bin/apt-get', 'update'], env=env)
     checked(['/usr/bin/apt-get', 'install', '-y', 'python3-venv', 'python3-ldap', 'krb5-user',
@@ -181,11 +295,29 @@ def install(args):
     for port_number in (88, 389):
         with socket.create_connection((dc, port_number), timeout=3):
             pass
-    host_path = Path('/etc/hosts')
-    original_hosts = host_path.read_text()
-    next_hosts = hosts_with_dc(original_hosts, fqdn, dc)
+    original_hosts = HOSTS.read_bytes()
+    next_hosts = hosts_with_dc(original_hosts.decode('utf-8'), fqdn, dc).encode('utf-8')
+    attempt = InstallAttempt()
+    try:
+        fingerprint = install_product(args, files, domain, dc, fqdn, name, listen, original_hosts, next_hosts, attempt)
+    except (Exception, KeyboardInterrupt) as failure:
+        try:
+            attempt.recover()
+        except Exception as recovery:
+            raise RuntimeError(f'First installation failed: {failure}. Recovery needs attention: {recovery}. '
+                               f'Saved diagnostics: {attempt.saved}') from recovery
+        raise RuntimeError(f'First installation failed: {failure}. New AuthWire installation rolled back. '
+                           f'Saved diagnostics: {attempt.saved}') from failure
+    print(json.dumps({'installed': True, 'mode': 'linux-lab', 'panel': 'https://' + listen + ':8765/',
+                      'dc_fqdn': fqdn, 'certificate_sha256': fingerprint,
+                      'radius_listener_enabled': False, 'existing_windows_installation_changed': False}, indent=2))
+
+
+def install_product(args, files, domain, dc, fqdn, name, listen, original_hosts, next_hosts, attempt):
+    import pwd
+
     # Copy verified bytes to a root-owned directory; never import runner source as root.
-    PRODUCT.mkdir(mode=0o755)
+    attempt.mkdir(PRODUCT, 0o755)
     (PRODUCT / 'source').mkdir(mode=0o755)
     for filename, data in files.items():
         target = PRODUCT / 'source' / filename
@@ -195,19 +327,20 @@ def install(args):
     python = str(PRODUCT / 'venv/bin/python')
     checked([python, '-m', 'pip', 'install', '--only-binary=:all:', 'cryptography==46.0.0'])
     checked([python, '-c', 'import ldap, ldap.sasl; from ldap.controls.libldap import SimplePagedResultsControl; import cryptography; assert cryptography.__version__ == "46.0.0"'])
-    checked(['/usr/sbin/useradd', '--system', '--home-dir', str(STATE), '--shell', '/usr/sbin/nologin', ACCOUNT])
+    attempt.account_attempted = True
+    checked(['/usr/sbin/useradd', '--system', '--user-group', '--home-dir', str(STATE), '--shell', '/usr/sbin/nologin', ACCOUNT])
     account = pwd.getpwnam(ACCOUNT)
-    STATE.mkdir(mode=0o700); os.chown(STATE, account.pw_uid, account.pw_gid)
-    SETTINGS.mkdir(mode=0o750); os.chown(SETTINGS, 0, account.pw_gid)
+    attempt.account = account
+    attempt.mkdir(STATE, 0o700); os.chown(STATE, account.pw_uid, account.pw_gid)
+    attempt.mkdir(SETTINGS, 0o750); os.chown(SETTINGS, 0, account.pw_gid)
     boot = {'domain': domain, 'dc_ip': dc, 'dc_fqdn': fqdn, 'listen_ip': listen,
             'name': name, 'source_digest': args.source_digest, 'mode': 'linux-lab'}
     (SETTINGS / 'bootstrap.json').write_text(json.dumps(boot, indent=2) + '\n')
     (SETTINGS / 'bootstrap.json').chmod(0o600)
     if next_hosts != original_hosts:
-        (SETTINGS / 'hosts.before').write_text(original_hosts)
+        (SETTINGS / 'hosts.before').write_bytes(original_hosts)
         (SETTINGS / 'hosts.before').chmod(0o600)
-        # Keep the existing inode and permissions, including mounted /etc/hosts.
-        host_path.write_text(next_hosts)
+        attempt.write_hosts(original_hosts, next_hosts)
     checked(['/usr/sbin/runuser', '-u', ACCOUNT, '--', python, '-B', '-m', 'tools.linux_initialize',
              '--state-dir', str(STATE), '--domain', domain, '--dc-ip', dc, '--name', name], cwd=PRODUCT / 'source')
     certificate = checked([python, '-B', '-m', 'tools.linux_initialize', '--state-dir', str(STATE),
@@ -216,12 +349,18 @@ def install(args):
     fingerprint = json.loads(certificate.stdout)['certificate_sha256']
     os.chown(SETTINGS / 'web.key', 0, account.pw_gid); (SETTINGS / 'web.key').chmod(0o640)
     os.chown(SETTINGS / 'web.crt', 0, account.pw_gid)
-    UNIT.write_text(unit_text(listen, name)); UNIT.chmod(0o644)
-    checked(['/usr/bin/systemctl', 'daemon-reload'])
-    checked(['/usr/bin/systemctl', 'enable', '--now', 'kaname-lab.service'])
-    checked(['/usr/bin/systemctl', 'is-active', 'kaname-lab.service'])
+    attempt.write_unit(unit_text(listen, name))
+    checked([SYSTEMCTL, 'daemon-reload'])
+    attempt.start_attempted = True
+    checked([SYSTEMCTL, 'enable', '--now', UNIT.name])
+    checked([SYSTEMCTL, 'is-active', UNIT.name])
+    if not healthy_panel(listen):
+        raise ValueError('Verified HTTPS health check failed')
+    return fingerprint
+
+
+def healthy_panel(listen):
     context = ssl.create_default_context(cafile=str(SETTINGS / 'web.crt'))
-    healthy = False
     for _ in range(20):
         connection = http.client.HTTPSConnection(listen, 8765, context=context, timeout=2)
         try:
@@ -229,17 +368,12 @@ def install(args):
             response = connection.getresponse()
             status = json.loads(response.read(4096))
             if response.status == 200 and status.get('product') in {'KANAME', 'AuthWire'}:
-                healthy = True; break
+                return True
         except (OSError, ValueError, http.client.HTTPException):
             time.sleep(0.5)
         finally:
             connection.close()
-    if not healthy:
-        checked(['/usr/bin/systemctl', 'stop', 'kaname-lab.service'])
-        raise ValueError('Verified HTTPS health check failed; lab service stopped and state retained for diagnosis')
-    print(json.dumps({'installed': True, 'mode': 'linux-lab', 'panel': 'https://' + listen + ':8765/',
-                      'dc_fqdn': fqdn, 'certificate_sha256': fingerprint,
-                      'radius_listener_enabled': False, 'existing_windows_installation_changed': False}, indent=2))
+    return False
 
 
 def main():
