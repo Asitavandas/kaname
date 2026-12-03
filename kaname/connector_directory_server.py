@@ -9,16 +9,36 @@ from .directory import DirectoryError
 from .server import DevelopmentServer, Handler
 
 
+RATE_WINDOW = 60
+REQUESTS_PER_WINDOW = 90
+TRACKED_SOURCES = 64
+
+
 class ConnectorDirectoryServer(DevelopmentServer):
     def __init__(self, *args, **kwargs):
         if not kwargs.get('tls_cert') or not kwargs.get('tls_key'):
             raise ValueError('Connector directory routes require HTTPS')
         super().__init__(*args, **kwargs)
         self.connector_directory = ConnectorDirectoryJobs(self.operations, self.web_certificate)
-        self.directory_gate = threading.BoundedSemaphore(2)
+        # A waiting poll must leave a slot for a leased result.
+        self.directory_gates = {path: threading.BoundedSemaphore(1) for path in (POLL_PATH, RESULT_PATH)}
         self.directory_rate_lock = threading.Lock()
         self.directory_rates = {}
         self.RequestHandlerClass = ConnectorDirectoryHandler
+
+    def admit_directory_request(self, source, path):
+        with self.directory_rate_lock:
+            now = time.monotonic()
+            self.directory_rates = {ip: entry for ip, entry in self.directory_rates.items()
+                                    if now - entry[0] < RATE_WINDOW}
+            if source not in self.directory_rates and len(self.directory_rates) >= TRACKED_SOURCES:
+                return False
+            _, counts = self.directory_rates.setdefault(source, (now, {}))
+            count = counts.get(path, 0)
+            if count >= REQUESTS_PER_WINDOW:
+                return False
+            counts[path] = count + 1
+            return True
 
 
 class ConnectorDirectoryHandler(Handler):
@@ -33,19 +53,14 @@ class ConnectorDirectoryHandler(Handler):
                 self.headers.get_content_type() != 'application/json'):
             self.respond(403, {'error': 'CONNECTOR_REQUEST_REJECTED'})
             return
-        with self.server.directory_rate_lock:
-            now = time.monotonic()
-            rates = {key: value for key, value in self.server.directory_rates.items() if now-value[0] < 60}
-            source = self.client_address[0]
-            start, count = rates.get(source, (now, 0))
-            busy = (source not in rates and len(rates) >= 64) or count >= 90
-            if not busy:
-                rates[source] = (start, count + 1)
-            self.server.directory_rates = rates
-        if busy or not self.server.directory_gate.acquire(blocking=False):
+        gate = self.server.directory_gates[self.path]
+        if not gate.acquire(blocking=False):
             self.respond(429, {'error': 'CONNECTOR_BUSY'})
             return
         try:
+            if not self.server.admit_directory_request(self.client_address[0], self.path):
+                self.respond(429, {'error': 'CONNECTOR_BUSY'})
+                return
             size = int(self.headers['Content-Length'])
             limit = PROOF_LIMIT if self.path == RESULT_PATH else 4096
             if not 1 <= size <= limit:
@@ -62,7 +77,7 @@ class ConnectorDirectoryHandler(Handler):
         except sqlite3.Error as error:
             self.store_error(error)
         finally:
-            self.server.directory_gate.release()
+            gate.release()
 
 
 if __name__ == '__main__':
