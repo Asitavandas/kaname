@@ -3,7 +3,7 @@ import signal
 from .server import DevelopmentServer
 
 
-def main():
+def main(server_factory=DevelopmentServer):
     parser = argparse.ArgumentParser(description='AuthWire local development panel')
     parser.add_argument('--state-dir', default='kaname-state')
     parser.add_argument('--port', type=int, default=8765)
@@ -17,7 +17,7 @@ def main():
     def stop_signal(signum, frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop_signal)
-    with DevelopmentServer(args.state_dir, args.port, listen=args.listen, tls_cert=args.tls_cert,
+    with server_factory(args.state_dir, args.port, listen=args.listen, tls_cert=args.tls_cert,
                            tls_key=args.tls_key, public_name=args.public_name) as server:
         scheme = 'https' if server.tls else 'http'
         print(f'AuthWire laboratory panel: {scheme}://{args.listen}:{server.server_port}')
