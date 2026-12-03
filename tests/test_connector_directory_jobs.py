@@ -5,6 +5,7 @@ from unittest.mock import patch
 import uuid
 
 from kaname.connector_directory_jobs import POLL_PATH, PREFIX, RESULT_PATH, SECTION
+from kaname.connector_directory_server import ConnectorDirectoryServer
 from kaname.radius import DirectoryUnavailable
 from kaname.radius_adapter import runtime_directory
 from kaname.radius_directory import LiveDirectory
@@ -28,7 +29,8 @@ class ConnectorDirectoryHTTPTests(unittest.TestCase):
         env = patch.dict('os.environ', {'AUTHWIRE_RADIUS_DIRECTORY_BACKEND': 'connector'})
         env.start()
         self.addCleanup(env.stop)
-        registry_fixture.ConnectorRegistryHTTPTests.setUp(self)
+        with patch.object(registry_fixture, 'DevelopmentServer', ConnectorDirectoryServer):
+            registry_fixture.ConnectorRegistryHTTPTests.setUp(self)
         value = self.prepare(self.intent())
         self.assertEqual(200, self.request('POST', '/api/deployment/connector/apply', value, self.headers)[0])
         self.now = int(time.time())
