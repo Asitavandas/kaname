@@ -23,11 +23,11 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - name: Apply pinned upstream Python attribute parser correction
+      - name: Apply pinned FreeRADIUS runtime patches
         working-directory: upstream-freeradius
         run: |
-          git apply --check ../patches/freeradius-python3-normal-mode.patch
-          git apply ../patches/freeradius-python3-normal-mode.patch
+          git apply --check ../patches/freeradius-{python3-normal-mode,eap-tls-peer-sha256}.patch
+          git apply ../patches/freeradius-{python3-normal-mode,eap-tls-peer-sha256}.patch
       - name: Ephemeral build and supplicant dependencies
         run: |
           sudo apt-get update -qq
@@ -40,7 +40,7 @@ jobs:
             ${{ runner.temp }}/kaname-freeradius/lib
             ${{ runner.temp }}/kaname-freeradius/sbin
             ${{ runner.temp }}/kaname-freeradius/share
-          key: kaname-freeradius-9071ea041b9172e52eabbba91619afaf3a238795-${{ runner.os }}-${{ runner.arch }}-noble-python312-${{ hashFiles('patches/freeradius-python3-normal-mode.patch') }}-v2
+          key: kaname-freeradius-9071ea041b9172e52eabbba91619afaf3a238795-${{ runner.os }}-${{ runner.arch }}-noble-python312-${{ hashFiles('patches/freeradius-*.patch') }}-v2
       - name: Build pinned security-updated FreeRADIUS; no service installation
         if: steps.native-build.outputs.cache-hit != 'true'
         working-directory: upstream-freeradius
@@ -54,9 +54,9 @@ jobs:
         run: sudo --preserve-env=AUTHWIRE_RADIUS_PREFIX,RUNNER_ENVIRONMENT "$(command -v python)" -B -m tools.radius_events_systemd_check
       - name: Normal-mode native loopback EAP-TLS, policy and authenticated VLAN responses
         run: |
-          python -m tools.radius_lab --access-events --radius-prefix "$RUNNER_TEMP/kaname-freeradius" --report "$RUNNER_TEMP/kaname-radius-proof.json"
+          python -m tools.radius_lab --access-events --require-certificate-sha256 --radius-prefix "$RUNNER_TEMP/kaname-freeradius" --report "$RUNNER_TEMP/kaname-radius-proof.json"
       - name: Debug-mode comparison with the same validation and policy cases
-        run: python -m tools.radius_lab --access-events --debug --radius-prefix "$RUNNER_TEMP/kaname-freeradius" --report "$RUNNER_TEMP/kaname-radius-debug-proof.json"
+        run: python -m tools.radius_lab --access-events --require-certificate-sha256 --debug --radius-prefix "$RUNNER_TEMP/kaname-freeradius" --report "$RUNNER_TEMP/kaname-radius-debug-proof.json"
       - name: Production RADIUS runtime config parses with pinned FreeRADIUS
         env:
           AUTHWIRE_RADIUS_PREFIX: ${{ runner.temp }}/kaname-freeradius

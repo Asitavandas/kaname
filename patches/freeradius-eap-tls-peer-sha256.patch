@@ -1,0 +1,69 @@
+diff --git a/share/dictionary.freeradius.internal b/share/dictionary.freeradius.internal
+index 809e7a5..144b8c3 100644
+--- a/share/dictionary.freeradius.internal
++++ b/share/dictionary.freeradius.internal
+@@ -630,9 +630,10 @@ ATTRIBUTE	TLS-Server-Name-Indication		1951	string
+ 
+ ATTRIBUTE	TLS-Cert-CRL-Distribution-Points	1960	string
+ ATTRIBUTE	TLS-Client-Cert-CRL-Distribution-Points	1961	string
++ATTRIBUTE	TLS-Client-Cert-SHA256			1962	string
+ 
+ #
+-#	Range:	1960-2099
++#	Range:	1963-2099
+ #		Free
+ #
+ #	Range:	2100-2199
+diff --git a/src/modules/rlm_eap/types/rlm_eap_tls/rlm_eap_tls.c b/src/modules/rlm_eap/types/rlm_eap_tls/rlm_eap_tls.c
+index 6a0b46d..41b62ec 100644
+--- a/src/modules/rlm_eap/types/rlm_eap_tls/rlm_eap_tls.c
++++ b/src/modules/rlm_eap/types/rlm_eap_tls/rlm_eap_tls.c
+@@ -130,6 +130,33 @@ static int mod_session_init(void *type_arg, eap_handler_t *handler)
+ 	return 1;
+ }
+ 
++/*
++ *	Export the verified peer leaf to the certificate virtual server.
++ *	Only the TLS session may supply this value.
++ */
++static bool export_peer_sha256(REQUEST *fake, SSL *ssl)
++{
++	DICT_ATTR const *da = dict_attrbyname("TLS-Client-Cert-SHA256");
++	X509 *peer;
++	uint8_t digest[EVP_MAX_MD_SIZE];
++	unsigned int len = 0;
++	char hex[65];
++	int result;
++
++	if (!da) return false;
++	fr_pair_delete_by_da(&fake->packet->vps, da);
++
++	if (SSL_get_verify_result(ssl) != X509_V_OK) return true;
++	peer = SSL_get_peer_certificate(ssl);
++	if (!peer) return true; /* An optional client certificate may be absent. */
++	result = X509_digest(peer, EVP_sha256(), digest, &len);
++	X509_free(peer);
++	if (result != 1 || len != 32) return false;
++
++	fr_bin2hex(hex, digest, len);
++	return fr_pair_make(fake->packet, &fake->packet->vps, da->name, hex, T_OP_SET) != NULL;
++}
++
+ /*
+  *	Do authentication, by letting EAP-TLS do most of the work.
+  */
+@@ -176,6 +203,14 @@ static int CC_HINT(nonnull) mod_process(void *type_arg, eap_handler_t *handler)
+ 
+ 			fake->packet->vps = fr_pair_list_copy(fake->packet, request->packet->vps);
+ 
++			if (!export_peer_sha256(fake, tls_session->ssl)) {
++				REDEBUG("Unable to export verified client certificate SHA-256");
++				talloc_free(fake);
++				eaptls_fail(handler, 0);
++				ret = 0;
++				goto done;
++			}
++
+ 			/* set the virtual server to use */
+ 			if ((vp = fr_pair_find_by_num(request->config, PW_VIRTUAL_SERVER, 0, TAG_ANY)) != NULL) {
+ 				fake->server = vp->vp_strvalue;

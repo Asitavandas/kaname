@@ -69,6 +69,12 @@ def authorize(pairs, root, *, observe=False):
             config += decision_context(decision, pairs, root / 'state')
         event = {'case': data['case'], 'action': decision.action, 'reason': decision.reason,
                  'policy_id': decision.policy_id, 'vlan': decision.vlan}
+        if 'expected_certificate_sha256' in data:
+            try:
+                fingerprint = scalar(pairs, 'TLS-Client-Cert-SHA256')
+            except ValueError:
+                fingerprint = None
+            event['certificate_sha256_verified'] = fingerprint == data['expected_certificate_sha256']
         with (root / 'decisions.jsonl').open('a') as handle:
             handle.write(json.dumps(event) + '\n')
         return radiusd.RLM_MODULE_OK, reply, config
