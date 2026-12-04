@@ -1,5 +1,6 @@
 """The normal adapter verifies both generations against disposable CA state."""
 from datetime import timedelta
+import json
 from pathlib import Path
 import secrets
 import tempfile
@@ -12,9 +13,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from kaname.operations import Operations
-from kaname.pki import PKIError, PKIService, instant, make_ca
+from kaname.pki import PKIError, PKIService, describe, instant, make_ca, private_pem
 from kaname.radius_adapter import decision_for_pairs
-from kaname.radius_trust import retain_current_authority
+from kaname.radius_trust import authority_rows, checked_authority, retain_current_authority
 from kaname.root_crl import RootCRLService
 from tests.test_radius import DOMAIN, GUID, SID, account, policy
 from tools.radius_lab import leaf, material, private_file
@@ -43,7 +44,7 @@ def signed_crl(ca, key, now, *, revoked=None, number=1, entries=(), days=1):
     return builder.sign(key, hashes.SHA256()).public_bytes(PEM)
 
 
-def rollover_fixture(root, secret, *, auth_port=18120):
+def rollover_fixture(root, secret, *, auth_port=18120, promote=True):
     """Prepare enrolled leaves for two independently rooted, test-only chains."""
     password = secrets.token_hex(24).encode()
     info = material(root, password=password)
@@ -58,7 +59,8 @@ def rollover_fixture(root, secret, *, auth_port=18120):
     store.save(revision, policies=[policy()])
     with store.connect() as db:
         active = db.execute('SELECT root_cert,issuer_cert,crl,crl_number FROM pki_authority WHERE id=1').fetchone()
-        old_root_key_pem, old_key_pem = db.execute('SELECT root_key,issuer_key FROM pki_authority WHERE id=1').fetchone()
+        old_root_key_pem, old_key_pem, old_description = db.execute(
+            'SELECT root_key,issuer_key,public_data FROM pki_authority WHERE id=1').fetchone()
         db.execute('''CREATE TABLE radius_certificate_bindings (
             issuer_sha256 TEXT,serial TEXT,domain TEXT,object_guid TEXT,sid TEXT,kind TEXT,
             active INTEGER,PRIMARY KEY(issuer_sha256,serial))''')
@@ -82,14 +84,19 @@ def rollover_fixture(root, secret, *, auth_port=18120):
     new_leaf = leaf(client_key, new_issuer, issuer_key, 'Renewed computer')
     root_crl, issuer_crl = (signed_crl(ca, key, now) for ca, key in ((new_root, root_key), (new_issuer, issuer_key)))
     successor = (new_root.public_bytes(PEM), new_issuer.public_bytes(PEM), issuer_crl, 1)
+    new_description = json.loads(old_description)
+    new_description.update(root=describe(new_root), issuer=describe(new_issuer))
+    old_authority = (active, old_root_key_pem, old_key_pem, old_description)
+    new_authority = (successor, private_pem(root_key, password), private_pem(issuer_key, password),
+                     json.dumps(new_description))
     serial = format(new_leaf.serial_number, 'x')
     with store.connect() as db:
         db.execute('INSERT INTO pki_root_crls VALUES (?,?,1)', (sha256(new_root), root_crl))
         db.execute('INSERT INTO pki_certificates(serial,certificate) VALUES (?,?)', (serial, new_leaf.public_bytes(PEM)))
         db.execute('INSERT INTO radius_certificate_bindings VALUES (?,?,?,?,?,?,1)',
                    (sha256(new_issuer), serial, DOMAIN, GUID, SID, 'computer'))
-        # This simulates the CA switch in disposable state. The test never changes live keys.
-        db.execute('UPDATE pki_authority SET root_cert=?,issuer_cert=?,crl=?,crl_number=? WHERE id=1', successor)
+        if promote:
+            replace_fixture_authority(db, *new_authority)
     private_file(root / 'certs/successor.pem', new_leaf.public_bytes(PEM) + successor[1])
     private_file(root / 'certs/successor-key.pem', client_key.private_bytes(
         PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
@@ -97,7 +104,31 @@ def rollover_fixture(root, secret, *, auth_port=18120):
                            old_root=old_root, old_root_crl=old_root_crl, old_issuer=old_issuer,
                            old_root_key=serialization.load_pem_private_key(old_root_key_pem, password),
                            old_issuer_key=serialization.load_pem_private_key(old_key_pem, password),
-                           new_root=new_root, new_root_key=root_key, new_issuer=new_issuer, new_root_crl=root_crl)
+                           new_root=new_root, new_root_key=root_key, new_issuer=new_issuer, new_root_crl=root_crl,
+                           password=password, old_authority=old_authority, new_authority=new_authority)
+
+
+def replace_fixture_authority(db, material, root_key, issuer_key, description):
+    db.execute('''UPDATE pki_authority SET root_cert=?,issuer_cert=?,crl=?,crl_number=?,
+                  root_key=?,issuer_key=?,public_data=? WHERE id=1''', (*material, root_key, issuer_key, description))
+
+
+def switch_fixture_authority(root, target):
+    """Switch only this lab database, retaining the latest lists and other records."""
+    if (root / 'LAB_ONLY').read_text() != 'KANAME temporary loopback EAP-TLS laboratory\n':
+        raise ValueError('Not a protocol laboratory')
+    material, root_key, issuer_key, description = target
+    fingerprint = sha256(x509.load_pem_x509_certificate(material[1]))
+    with RootCRLService(root / 'state').connect(write=True) as db:
+        rows = authority_rows(db)
+        active_fingerprint, active = rows[0]
+        if fingerprint == active_fingerprint:
+            raise ValueError('Fixture authority already active')
+        incoming = dict(rows).get(fingerprint, material)
+        checked_authority(db, incoming, instant())
+        db.execute('DELETE FROM pki_retained_authorities')
+        db.execute('INSERT INTO pki_retained_authorities VALUES (?,?,?,?,?)', (active_fingerprint, *active))
+        replace_fixture_authority(db, incoming, root_key, issuer_key, description)
 
 
 class RolloverAuthorizationTests(unittest.TestCase):

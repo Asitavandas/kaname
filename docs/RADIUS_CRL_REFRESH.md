@@ -87,3 +87,10 @@ revocations. The import uses the public certificate and existing CRL ledgers.
 The native loopback proof generates the runtime with both chains, uses the
 timer to publish a new retained issuer CRL, and checks that FreeRADIUS denies the
 revoked leaf while the active chain continues to authenticate.
+
+The CA cutover rehearsal uses separately generated authorities and activates
+the new server certificate in a disposable runtime. It checks the client's
+trust in both server roots before the switch. The replay restores the
+original signer and server certificate while retaining the successor trust
+chain, the issuance records created during cutover and the newer signed CRL.
+Run it with `python -m tools.radius_cutover_lab --radius-prefix <prefix>`.

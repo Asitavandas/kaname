@@ -43,6 +43,43 @@ def daemon(runtime, prefix, port, secret):
                 process.wait(timeout=3)
 
 
+def prepare_runtime(root, prefix, runtime):
+    runtime.mkdir(mode=0o700)
+    generate(runtime, prefix, root / 'state')
+    module = runtime / 'mods-enabled/python3'
+    config = module.read_text().replace('module = kaname.radius_adapter', 'module = overlap_fixture')
+    # Only the directory service is synthetic. Keep generated TLS, trust,
+    # source-address validation and NAS settings in the real runtime.
+    prefix_path = ' python_path = "'
+    config = config.replace(prefix_path, prefix_path + str(root) + ':', 1)
+    module.write_text(config)
+
+
+def prepare_directory_fixture(root):
+    private_file(root / 'overlap_fixture.py',
+                 'from tests.radius_fixture import authorize as checked\n'
+                 'def authorize(pairs):\n    return checked(pairs, ' + repr(str(root)) + ')\n')
+    holder = asdict(account())
+    holder['security_group_sids'] = sorted(holder['security_group_sids'])
+    private_file(root / 'fixture.json', '{}')
+    return {'lab_only': True, 'nas_ip': '127.0.0.1', 'use_production_adapter': True,
+            'directory_available': True, 'accounts': {GUID: holder}}
+
+
+def check_case(root, relay, secret, data, label, name, cert, *, expected, reason=None, ca='root-ca.pem'):
+    data.update(case=label, expected_certificate_sha256=sha256(cert))
+    (root / 'fixture.json').write_text(json.dumps(data))
+    fact = eap_case(root, relay, secret, label, name, expected=expected, reason=reason, ca=ca)
+    events = [json.loads(line) for line in (root / 'decisions.jsonl').read_text().splitlines()]
+    matches = [event for event in events if event['case'] == label]
+    if reason:
+        if len(matches) != 1 or matches[0]['certificate_sha256_verified'] is not True:
+            raise AssertionError(label + ': expected native client certificate fingerprint')
+    elif matches:
+        raise AssertionError(label + ': native TLS reject entered certificate authorization')
+    return fact
+
+
 def run_lab(prefix):
     secret = secrets.token_hex(32)
     with tempfile.TemporaryDirectory(prefix='authwire-ca-overlap-') as tmp:
@@ -53,42 +90,16 @@ def run_lab(prefix):
             port = probe.getsockname()[1]
         material = rollover_fixture(root, secret, auth_port=port)
         runtime = root / 'runtime'
-        runtime.mkdir(mode=0o700)
-        generate(runtime, prefix, root / 'state')
+        prepare_runtime(root, prefix, runtime)
         ca = runtime / 'ca'
         for name, expected in zip(('root-ca.pem', 'issuer-ca.pem', 'issuer-crl.pem'), material.successor[:3]):
             if (ca / name).read_bytes() != expected:
                 raise AssertionError('The appliance dashboard paths should expose the active CA')
-        module = runtime / 'mods-enabled/python3'
-        config = module.read_text().replace('module = kaname.radius_adapter', 'module = overlap_fixture')
-        # Only the directory service is synthetic. Keep generated TLS, trust,
-        # source-address validation and NAS settings in the real runtime.
-        prefix_path = ' python_path = "'
-        config = config.replace(prefix_path, prefix_path + str(root) + ':', 1)
-        module.write_text(config)
-        private_file(root / 'overlap_fixture.py',
-                     'from tests.radius_fixture import authorize as checked\n'
-                     'def authorize(pairs):\n    return checked(pairs, ' + repr(str(root)) + ')\n')
-        holder = asdict(account())
-        holder['security_group_sids'] = sorted(holder['security_group_sids'])
-        data = {'lab_only': True, 'nas_ip': '127.0.0.1', 'use_production_adapter': True,
-                'directory_available': True, 'accounts': {GUID: holder}}
-        fixture = root / 'fixture.json'
-        private_file(fixture, '{}')
+        data = prepare_directory_fixture(root)
         facts = []
 
         def case(relay, label, name, cert, *, expected, reason=None):
-            data.update(case=label, expected_certificate_sha256=sha256(cert))
-            fixture.write_text(json.dumps(data))
-            fact = eap_case(root, relay, secret, label, name, expected=expected, reason=reason)
-            events = [json.loads(line) for line in (root / 'decisions.jsonl').read_text().splitlines()]
-            matches = [event for event in events if event['case'] == label]
-            if reason:
-                if len(matches) != 1 or matches[0]['certificate_sha256_verified'] is not True:
-                    raise AssertionError(label + ': expected native client certificate fingerprint')
-            elif matches:
-                raise AssertionError(label + ': native CRL reject entered certificate authorization')
-            facts.append(fact)
+            facts.append(check_case(root, relay, secret, data, label, name, cert, expected=expected, reason=reason))
 
         with daemon(runtime, prefix, port, secret) as relay:
             case(relay, 'retained-ca-client', 'computer', material.old, expected=2, reason='POLICY_ALLOW')
