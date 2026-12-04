@@ -44,8 +44,8 @@ def signed_crl(ca, key, now, *, revoked=None, number=1, entries=(), days=1):
     return builder.sign(key, hashes.SHA256()).public_bytes(PEM)
 
 
-def rollover_fixture(root, secret, *, auth_port=18120, promote=True):
-    """Prepare enrolled leaves for two independently rooted, test-only chains."""
+def rollover_fixture(root, secret, *, auth_port=18120, promote=True, same_root=False):
+    """Prepare two test issuer chains with enrolled leaves."""
     password = secrets.token_hex(24).encode()
     info = material(root, password=password)
     now = instant()
@@ -76,13 +76,18 @@ def rollover_fixture(root, secret, *, auth_port=18120, promote=True):
     retain_current_authority(root / 'state', sha256(old_issuer), now=now)
     old_leaf = x509.load_pem_x509_certificate((root / 'certs/computer.pem').read_bytes())
 
-    root_key = rsa.generate_private_key(65537, 3072)
-    new_root = make_ca(name('Successor root'), root_key, None, root_key, now, 90, 1)
+    if same_root:
+        root_key = serialization.load_pem_private_key(old_root_key_pem, password)
+        new_root, root_crl = old_root, old_root_crl
+    else:
+        root_key = rsa.generate_private_key(65537, 3072)
+        new_root = make_ca(name('Successor root'), root_key, None, root_key, now, 90, 1)
+        root_crl = signed_crl(new_root, root_key, now)
     issuer_key = rsa.generate_private_key(65537, 3072)
     new_issuer = make_ca(name('Successor issuer'), issuer_key, new_root, root_key, now, 60, 0)
     client_key = rsa.generate_private_key(65537, 2048)
     new_leaf = leaf(client_key, new_issuer, issuer_key, 'Renewed computer')
-    root_crl, issuer_crl = (signed_crl(ca, key, now) for ca, key in ((new_root, root_key), (new_issuer, issuer_key)))
+    issuer_crl = signed_crl(new_issuer, issuer_key, now)
     successor = (new_root.public_bytes(PEM), new_issuer.public_bytes(PEM), issuer_crl, 1)
     new_description = json.loads(old_description)
     new_description.update(root=describe(new_root), issuer=describe(new_issuer))
@@ -91,7 +96,8 @@ def rollover_fixture(root, secret, *, auth_port=18120, promote=True):
                      json.dumps(new_description))
     serial = format(new_leaf.serial_number, 'x')
     with store.connect() as db:
-        db.execute('INSERT INTO pki_root_crls VALUES (?,?,1)', (sha256(new_root), root_crl))
+        if not same_root:
+            db.execute('INSERT INTO pki_root_crls VALUES (?,?,1)', (sha256(new_root), root_crl))
         db.execute('INSERT INTO pki_certificates(serial,certificate) VALUES (?,?)', (serial, new_leaf.public_bytes(PEM)))
         db.execute('INSERT INTO radius_certificate_bindings VALUES (?,?,?,?,?,?,1)',
                    (sha256(new_issuer), serial, DOMAIN, GUID, SID, 'computer'))
