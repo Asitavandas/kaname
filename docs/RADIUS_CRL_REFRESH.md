@@ -88,6 +88,11 @@ The native loopback proof generates the runtime with both chains, uses the
 timer to publish a new retained issuer CRL, and checks that FreeRADIUS denies the
 revoked leaf while the active chain continues to authenticate.
 
+The active signer publishes revocations only for certificates it issued and
+carries forward entries from its previous signed list. A device retirement
+for a retained issuer is recorded and enforced in the registry. Publishing
+that retirement in the retained CRL requires a signed update from its issuer.
+
 The CA cutover rehearsal uses separately generated authorities and activates
 the new server certificate in a disposable runtime. It checks the client's
 trust in both server roots before the switch. The replay restores the

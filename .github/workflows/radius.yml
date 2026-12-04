@@ -66,18 +66,28 @@ jobs:
           AUTHWIRE_RADIUS_PREFIX: ${{ runner.temp }}/kaname-freeradius
         run: python -m unittest tests.test_radius_production tests.test_radius_module_update tests.test_radius_crl_sync tests.test_radius_crl_install -q
       - name: Package tested relocatable FreeRADIUS runtime
-        if: github.repository == 'Asitavandas/kaname' && github.event.repository.private == true && github.ref == 'refs/heads/main'
+        if: github.repository == 'Asitavandas/kaname' && github.event.repository.private == true && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository)
         run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          patches = sorted(Path('patches').glob('freeradius-*.patch'))
+          metadata = {'source_commit': os.environ['GITHUB_SHA'],
+                      'patches_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in patches}}
+          (Path(os.environ['RUNNER_TEMP']) / 'authwire-freeradius-build.json').write_text(
+              json.dumps(metadata, sort_keys=True) + '\n')
+          PY
           cd "$RUNNER_TEMP"
           tar --dereference -C "$RUNNER_TEMP/kaname-freeradius" -czf authwire-freeradius-3.2.10.tar.gz lib sbin share
           sha256sum authwire-freeradius-3.2.10.tar.gz > authwire-freeradius-3.2.10.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.repository == 'Asitavandas/kaname' && github.event.repository.private == true && github.ref == 'refs/heads/main'
+        if: github.repository == 'Asitavandas/kaname' && github.event.repository.private == true && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           name: authwire-freeradius-runtime-${{ github.sha }}
           path: |
             ${{ runner.temp }}/authwire-freeradius-3.2.10.tar.gz
             ${{ runner.temp }}/authwire-freeradius-3.2.10.sha256
+            ${{ runner.temp }}/authwire-freeradius-build.json
           retention-days: 3
           compression-level: 0
   stage-production-runtime:

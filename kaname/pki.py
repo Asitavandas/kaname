@@ -82,6 +82,19 @@ def describe(cert):
             'not_after': cert.not_valid_after_utc.isoformat()}
 
 
+def issued_by(issuer, serial, pem):
+    cert = x509.load_pem_x509_certificate(pem)
+    if format(cert.serial_number, 'x') != serial:
+        raise PKIError('Certificate registry integrity failed')
+    if cert.issuer != issuer.subject:
+        return False
+    try:
+        cert.verify_directly_issued_by(issuer)
+    except InvalidSignature:
+        return False
+    return True
+
+
 def validate_csr(data, fqdn):
     if type(data) is not bytes or not 1 <= len(data) <= 65536:
         raise PKIError('CSR size or type is invalid')
@@ -244,15 +257,24 @@ class PKIService:
         return pem
 
     @staticmethod
-    def _build_crl(issuer, key, rows, number, now):
+    def _build_crl(issuer, key, rows, number, now, *, previous=None):
         end = min(now + timedelta(hours=24), issuer.not_valid_after_utc)
+        if previous is not None:
+            end = min(max(end, previous.next_update_utc), issuer.not_valid_after_utc)
         if end <= now:
             raise PKIError('Issuer is expired')
         builder = (x509.CertificateRevocationListBuilder().issuer_name(issuer.subject)
                    .last_update(now).next_update(end)
                    .add_extension(x509.CRLNumber(number), critical=False)
                    .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), critical=False))
+        retained_serials = set()
+        if previous is not None:
+            for entry in previous:
+                retained_serials.add(entry.serial_number)
+                builder = builder.add_revoked_certificate(entry)
         for serial, at, reason in rows:
+            if int(serial, 16) in retained_serials:
+                continue
             if reason not in REASONS:
                 raise PKIError('Invalid stored revocation reason')
             at = instant(datetime.fromisoformat(at))
@@ -263,6 +285,18 @@ class PKIService:
                        .add_extension(x509.CRLReason(REASONS[reason]), critical=False).build())
             builder = builder.add_revoked_certificate(revoked)
         return builder.sign(key, hashes.SHA256())
+
+    def _publish_issuer_crl(self, db, issuer, key, number, now):
+        (stored,) = db.execute('SELECT crl FROM pki_authority WHERE id=1').fetchone()
+        previous = x509.load_pem_x509_crl(stored)
+        rows = db.execute('''SELECT serial,revoked_at,reason,certificate FROM pki_certificates
+                            WHERE revoked_at IS NOT NULL ORDER BY serial''')
+        signed_rows = [(serial, at, reason) for serial, at, reason, pem in rows
+                       if issued_by(issuer, serial, pem)]
+        crl = self._build_crl(issuer, key, signed_rows, number + 1, now, previous=previous)
+        db.execute('UPDATE pki_authority SET crl=?,crl_number=? WHERE id=1',
+                   (crl.public_bytes(PEM), number + 1))
+        return crl
 
     def revoke(self, serial, password, *, reason='key_compromise', now=None, actor=None):
         if type(serial) is str:
@@ -286,9 +320,7 @@ class PKIService:
             if row[1] is not None:
                 return {'serial': serial, 'already_revoked': True, 'crl_number': number}
             db.execute('UPDATE pki_certificates SET revoked_at=?,reason=? WHERE serial=?', (now.isoformat(), reason, serial))
-            rows = db.execute('SELECT serial,revoked_at,reason FROM pki_certificates WHERE revoked_at IS NOT NULL ORDER BY serial').fetchall()
-            crl = self._build_crl(issuer, key, rows, number + 1, now)
-            db.execute('UPDATE pki_authority SET crl=?,crl_number=? WHERE id=1', (crl.public_bytes(PEM), number + 1))
+            self._publish_issuer_crl(db, issuer, key, number, now)
             self._audit(db, 'pki_certificate_revoked:' + serial, actor)
         return {'serial': serial, 'already_revoked': False, 'crl_number': number + 1}
 
@@ -316,9 +348,7 @@ class PKIService:
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             _, issuer, key, number = self._authority(db, password, now)
-            rows = db.execute('SELECT serial,revoked_at,reason FROM pki_certificates WHERE revoked_at IS NOT NULL ORDER BY serial').fetchall()
-            crl = self._build_crl(issuer, key, rows, number + 1, now)
-            db.execute('UPDATE pki_authority SET crl=?,crl_number=? WHERE id=1', (crl.public_bytes(PEM), number + 1))
+            crl = self._publish_issuer_crl(db, issuer, key, number, now)
             self._audit(db, 'pki_crl_refreshed', actor)
         return crl.public_bytes(PEM)
 
