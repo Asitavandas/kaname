@@ -94,6 +94,9 @@ def run_lab(prefix):
             for serial in (successor_serial, restored_serial):
                 if not db.execute('SELECT 1 FROM pki_certificates WHERE serial=?', (serial,)).fetchone():
                     raise AssertionError('Rollback lost an issuance record')
+        refreshed = x509.load_pem_x509_crl(PKIService(state).refresh_crl(m.password))
+        if refreshed.get_revoked_certificate_by_serial_number(withdrawn.serial_number) is None:
+            raise AssertionError('The first refresh after rollback lost the retained revocation')
         restored = root / 'restored'
         prepare_runtime(root, prefix, restored)
         check_server(restored, m.old_issuer)

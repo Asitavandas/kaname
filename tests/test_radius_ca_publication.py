@@ -15,7 +15,9 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from kaname.crl_distribution import public_crls
-from kaname.pki import public_der
+from kaname.device_enrollment import DeviceEnrollment
+from kaname.operations import Operations
+from kaname.pki import PKIService, public_der
 from kaname.radius_trust import import_retained_crls
 from kaname.server import DevelopmentServer
 from kaname.store import Store
@@ -42,6 +44,46 @@ class CAPublicationTests(unittest.TestCase):
 
     def read_crl(self, response, name):
         return x509.load_der_x509_crl(base64.b64decode(response[name], validate=True))
+
+    def test_refresh_preserves_signed_entries_and_scopes_revocations_to_the_active_issuer(self):
+        m = self.material
+        pki = PKIService(self.store.root)
+        key = serialization.load_pem_private_key(m.new_authority[2], m.password)
+        external_serial = 0x72AC
+        existing = signed_crl(m.new_issuer, key, m.now, revoked=external_serial, number=2, days=3)
+        with self.store.connect() as db:
+            db.execute('UPDATE pki_authority SET crl=?,crl_number=2 WHERE id=1', (existing,))
+        old_serials = {entry.serial_number for entry in x509.load_pem_x509_crl(m.active[2])}
+        self.assertTrue(old_serials)
+        retained = public_crls(self.store.root, issuer_sha256=sha256(m.old_issuer))
+        pki.revoke(format(m.new.serial_number, 'x'), m.password, now=m.now)
+        refreshed = x509.load_pem_x509_crl(pki.refresh_crl(m.password, now=m.now))
+        self.assertEqual({external_serial, m.new.serial_number}, {entry.serial_number for entry in refreshed})
+        self.assertEqual(x509.load_pem_x509_crl(existing).next_update_utc, refreshed.next_update_utc)
+        self.assertTrue(refreshed.is_signature_valid(m.new_issuer.public_key()))
+        self.assertEqual(retained, public_crls(self.store.root, issuer_sha256=sha256(m.old_issuer)))
+
+    def test_device_maintenance_retires_both_generations_and_publishes_only_active_revocations(self):
+        m = self.material
+        devices = DeviceEnrollment(Operations(self.store))
+        devices.unlock_signer(m.password, 'rollover-test')
+        old_serial, new_serial = (format(c.serial_number, 'x') for c in (m.old, m.new))
+        retained = public_crls(self.store.root, issuer_sha256=sha256(m.old_issuer))
+        with self.store.connect() as db:
+            db.execute('INSERT INTO device_retirements VALUES (?,?)', (old_serial, m.now.isoformat()))
+        devices.maintenance()
+        with self.store.connect() as db:
+            self.assertEqual(1, db.execute('SELECT crl_number FROM pki_authority WHERE id=1').fetchone()[0])
+            db.execute('INSERT INTO device_retirements VALUES (?,?)', (new_serial, m.now.isoformat()))
+        devices.maintenance()
+        with self.store.connect() as db:
+            current, number = db.execute('SELECT crl,crl_number FROM pki_authority WHERE id=1').fetchone()
+            retired = db.execute('SELECT count(*) FROM pki_certificates WHERE serial IN (?,?) AND revoked_at IS NOT NULL',
+                                 (old_serial, new_serial)).fetchone()[0]
+        self.assertEqual(2, retired)
+        self.assertEqual(2, number)
+        self.assertEqual({m.new.serial_number}, {entry.serial_number for entry in x509.load_pem_x509_crl(current)})
+        self.assertEqual(retained, public_crls(self.store.root, issuer_sha256=sha256(m.old_issuer)))
 
     @unittest.skipUnless(os.name == 'posix', 'Private POSIX staging directory')
     def test_stage_issuer_under_existing_root_without_mutating_authority(self):

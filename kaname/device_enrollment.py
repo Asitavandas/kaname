@@ -30,7 +30,7 @@ from .directory import DirectoryError
 from .directory_linux import read_linux_directory
 from .enrollment import EnrollmentError, EnrollmentService, client_csr
 from .models import boolean, dns_name, integer, keys, text
-from .pki import PKIError, PEM, instant, public_der
+from .pki import PKIError, PEM, instant, issued_by, public_der
 from .radius import CurrentDirectoryAccount
 from .vault import Vault
 
@@ -427,22 +427,24 @@ class DeviceEnrollment:
     def maintenance(self):
         now = instant()
         with self.transaction() as db:
-            due = db.execute('''SELECT r.serial FROM device_retirements r JOIN pki_certificates c ON c.serial=r.serial
+            due = db.execute('''SELECT r.serial,c.certificate FROM device_retirements r JOIN pki_certificates c ON c.serial=r.serial
                 WHERE r.retire_at<=? AND c.revoked_at IS NULL''',(now.isoformat(),)).fetchall()
             authority = db.execute('SELECT crl FROM pki_authority WHERE id=1').fetchone()
             refresh_due = bool(authority) and x509.load_pem_x509_crl(authority[0]).next_update_utc <= now+timedelta(hours=12)
             if not due and not refresh_due:
                 return
             issuer, key, number = self._issuer(db,now)
-            for serial, in due:
+            refresh_for_retirement = False
+            for serial, certificate in due:
+                if issued_by(issuer, serial, certificate):
+                    refresh_for_retirement = True
                 db.execute("UPDATE pki_certificates SET revoked_at=?,reason='superseded' WHERE serial=?",(now.isoformat(),serial))
                 binding = db.execute('SELECT kind FROM radius_certificate_bindings WHERE serial=?', (serial,)).fetchone()
                 prefix = 'user' if binding and binding[0] == 'user' else 'device'
                 self.pki._audit(db,prefix+'_certificate_superseded:'+serial)
-            rows = db.execute('SELECT serial,revoked_at,reason FROM pki_certificates WHERE revoked_at IS NOT NULL ORDER BY serial').fetchall()
-            crl = self.pki._build_crl(issuer,key,rows,number+1,now)
-            db.execute('UPDATE pki_authority SET crl=?,crl_number=? WHERE id=1',(crl.public_bytes(PEM),number+1))
-            if not due:
+            if refresh_due or refresh_for_retirement:
+                self.pki._publish_issuer_crl(db, issuer, key, number, now)
+            if refresh_due and not refresh_for_retirement:
                 self.pki._audit(db,'device_crl_refreshed')
 
     def package(self, profile_id, *, hostname, port, tls_pem):
