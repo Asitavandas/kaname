@@ -24,6 +24,26 @@ STATE = Path('/var/lib/kaname-lab')
 CA = Path('/run/authwire-radius/ca')
 
 
+def replace_crl(target, current):
+    descriptor, name = tempfile.mkstemp(prefix='.crl-', dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, 'wb') as handle:
+            handle.write(current.public_bytes(serialization.Encoding.PEM))
+            os.fchmod(handle.fileno(), 0o600)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # Existing openssl-rehash link keeps pointing at its canonical path.
+        os.replace(temporary, target)
+        directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def protected(path, directory=False):
     if path.is_symlink() or not (path.is_dir() if directory else path.is_file()):
         raise ValueError('Unsafe CRL path')
@@ -91,26 +111,49 @@ def _sync(state, ca, now):
                 'radius_restarted': False, 'persistent_state_changed': False}
     if number == old_number:
         raise ValueError('Different CRLs share a number')
-    descriptor, name = tempfile.mkstemp(prefix='.issuer-crl-', dir=ca)
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, 'wb') as handle:
-            handle.write(current.public_bytes(serialization.Encoding.PEM))
-            handle.flush()
-            os.fsync(handle.fileno())
-            os.fchmod(handle.fileno(), 0o600)
-        # Existing openssl-rehash link keeps pointing at this canonical path.
-        os.replace(temporary, target)
-        directory = os.open(ca, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        temporary.unlink(missing_ok=True)
+    replace_crl(target, current)
     return {'synced': True, 'changed': True, 'number': number,
             'next_update': current.next_update_utc.isoformat(), 'crl_sha256': fingerprint,
             'radius_restarted': False, 'persistent_state_changed': False}
+
+
+def _sync_overlap(state, ca, now):
+    from kaname.radius_trust import advances_crl, authority_rows
+    from kaname.root_crl import RootCRLService, validate_crl as validate_signed_crl
+    from tools.radius_ca_files import MARKER, overlap_files
+
+    protected(state, directory=True)
+    protected(state/'kaname.sqlite3')
+    protected(ca/MARKER)
+    if (ca/MARKER).read_bytes() != b'1\n':
+        raise ValueError('Unsupported RADIUS overlap format')
+    with RootCRLService(state).connect() as db:
+        inventory = overlap_files(db, authority_rows(db), now)
+    if ({path.name for path in ca.glob('*-ca.pem')} != set(inventory.certificates)
+            or {path.name for path in ca.glob('*-crl.pem')} != set(inventory.crls)):
+        raise ValueError('Runtime trust set differs; controlled replacement required')
+    for name, expected in inventory.certificates.items():
+        path = ca/name
+        protected(path)
+        if path.read_bytes() != expected:
+            raise ValueError('Runtime trust anchor differs; controlled replacement required')
+    updates = []
+    expired = []
+    for name, (signer, candidate) in inventory.crls.items():
+        target = ca/name
+        protected(target)
+        previous = validate_signed_crl(target.read_bytes(), signer, now, expired_ok=True)
+        changed = advances_crl(candidate, previous)
+        if now >= candidate[0].next_update_utc:
+            expired.append(name)
+        elif changed:
+            updates.append((target, candidate[0]))
+    # Validate all candidates first. Each replacement then advances just one
+    # signer's verified CRL and can be retried independently after an I/O error.
+    for target, crl in updates:
+        replace_crl(target, crl)
+    return {'synced': True, 'changed': bool(updates), 'updated_crls': len(updates),
+            'expired_crls': expired, 'radius_restarted': False, 'persistent_state_changed': False}
 
 
 def sync(state=STATE, ca=CA, *, now=None):
@@ -128,6 +171,9 @@ def sync(state=STATE, ca=CA, *, now=None):
                 or info.st_nlink != 1 or info.st_mode & 0o077):
             raise ValueError('Private service CRL lock required')
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        marker = ca/'.ca-overlap'
+        if marker.exists() or marker.is_symlink():
+            return _sync_overlap(state, ca, now)
         return _sync(state, ca, now)
 
 
@@ -146,4 +192,6 @@ def main():
 
 
 if __name__ == '__main__':
+    # The installed timer invokes the script by path with Python isolated mode.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.exit(main())

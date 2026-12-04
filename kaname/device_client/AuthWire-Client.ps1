@@ -198,11 +198,15 @@ function Move-AuthWireExpiredPending([string]$Directory, [string]$Stage, [string
     [IO.File]::Move($path,(Join-Path $archiveDirectory $archiveName))
     return $archiveName
 }
-function Get-AuthWireCrlTransportStatus([Exception]$Exception) {
+function Find-AuthWireCrlWebException([Exception]$Exception) {
     for($depth=0;$Exception -and $depth -lt 8;$depth++) {
-        if($Exception -is [Net.WebException]) { return [string]$Exception.Status }
+        if($Exception -is [Net.WebException]) { return $Exception }
         $Exception=$Exception.InnerException
     }
+}
+function Get-AuthWireCrlTransportStatus([Exception]$Exception) {
+    $failure=Find-AuthWireCrlWebException $Exception
+    if($failure) { return [string]$failure.Status }
     return 'None'
 }
 function New-AuthWireCrlRequest([string]$Url) {
@@ -212,7 +216,7 @@ function New-AuthWireCrlRequest([string]$Url) {
     $request.ServerCertificateValidationCallback = [Delegate]::CreateDelegate([Net.Security.RemoteCertificateValidationCallback], [AuthWireTls].GetMethod('Validate'))
     return $request
 }
-function Get-AuthWireCrlResponse([string]$Url) {
+function Get-AuthWireCrlResponse([string]$Url, [string]$LegacyUrl) {
     $script:AuthWireCrlTransportAttempts=0
     $script:AuthWireCrlLastTransportStatus='None'
     for($attempt=1;$attempt -le 3;$attempt++) {
@@ -221,16 +225,30 @@ function Get-AuthWireCrlResponse([string]$Url) {
         # trust bypass, enrollment retry or system DNS change is permitted.
         $request=New-AuthWireCrlRequest $Url
         try { return $request.GetResponse() } catch {
-            $status=Get-AuthWireCrlTransportStatus $_.Exception
+            $failure=Find-AuthWireCrlWebException $_.Exception
+            $status=if($failure) { [string]$failure.Status } else { 'None' }
             $script:AuthWireCrlLastTransportStatus=$status
+            $reply=if($failure) { $failure.Response } else { $null }
+            $missing=$status -eq 'ProtocolError' -and $reply -and $reply.StatusCode -eq [Net.HttpStatusCode]::NotFound
+            if($reply) { $reply.Dispose() }
+            if($LegacyUrl -and $missing -and $attempt -lt 3) {
+                $Url=$LegacyUrl; $LegacyUrl=''
+                continue
+            }
             if($attempt -ge 3 -or $status -notin @('NameResolutionFailure','ConnectFailure','Timeout','ReceiveFailure','ConnectionClosed','KeepAliveFailure')) { throw }
             Start-Sleep -Seconds 10
         }
     }
 }
+function Get-AuthWireCrlIssuerPin([byte[]]$Der) {
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($hash.ComputeHash($Der)).Replace('-','').ToLowerInvariant() }
+    finally { $hash.Dispose() }
+}
 function Invoke-AuthWireCrlRefresh {
     $crlMutex = New-Object Threading.Mutex($false,'Global\AuthWire-CRL-Refresh')
     $locked = $false
+    $root = $null; $issuer = $null
     try {
         try { $locked = $crlMutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
         if(!$locked) { return }
@@ -240,7 +258,10 @@ function Invoke-AuthWireCrlRefresh {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         [Net.ServicePointManager]::CheckCertificateRevocationList = $true
         [AuthWireTls]::Pin = $config.tls_sha256
-        $response = Get-AuthWireCrlResponse ($config.url+'/api/public/crls')
+        $root = New-Object Security.Cryptography.X509Certificates.X509Certificate2((Join-Path $directory 'root-ca.pem'))
+        $issuer = New-Object Security.Cryptography.X509Certificates.X509Certificate2((Join-Path $directory 'issuer-ca.pem'))
+        $legacyUrl=$config.url+'/api/public/crls'
+        $response = Get-AuthWireCrlResponse ($legacyUrl+'/'+(Get-AuthWireCrlIssuerPin $issuer.RawData)) $legacyUrl
         try {
             if($response.StatusCode -ne [Net.HttpStatusCode]::OK -or $response.ContentLength -gt 3145728 -or $response.ContentType -notmatch '^application/json(?:;|$)') { throw 'CRL response refused.' }
             $stream = $response.GetResponseStream(); $memory = New-Object IO.MemoryStream
@@ -256,8 +277,6 @@ function Invoke-AuthWireCrlRefresh {
         if($bundle.version -ne 1 -or @($bundle.PSObject.Properties).Count -ne 3 -or $bundle.root_crl -isnot [string] -or $bundle.issuer_crl -isnot [string]) { throw 'CRL format refused.' }
         $rootBytes = [Convert]::FromBase64String($bundle.root_crl)
         $issuerBytes = [Convert]::FromBase64String($bundle.issuer_crl)
-        $root = New-Object Security.Cryptography.X509Certificates.X509Certificate2((Join-Path $directory 'root-ca.pem'))
-        $issuer = New-Object Security.Cryptography.X509Certificates.X509Certificate2((Join-Path $directory 'issuer-ca.pem'))
         $trust = New-Object Security.Cryptography.X509Certificates.X509Store('Root','LocalMachine')
         $store = New-Object Security.Cryptography.X509Certificates.X509Store('CA','LocalMachine')
         try {
@@ -283,7 +302,7 @@ function Invoke-AuthWireCrlRefresh {
                 } finally { $chain.Dispose() }
             }
             Write-AuthWireCrlState @{state='current';checked_at=[DateTimeOffset]::UtcNow.ToString('o');root_number=$result.RootNumber;issuer_number=$result.IssuerNumber;root_next_update=$result.RootNextUpdate;issuer_next_update=$result.IssuerNextUpdate;added=$result.Added}
-        } finally { $trust.Close(); $store.Close(); $root.Dispose(); $issuer.Dispose() }
+        } finally { $trust.Close(); $store.Close() }
     } catch {
         # No enrollment backoff, credentials, CA password or diagnostic payload
         # is written to this independent refresh status.
@@ -292,6 +311,7 @@ function Invoke-AuthWireCrlRefresh {
         Write-AuthWireCrlState @{state='refresh_failed';checked_at=[DateTimeOffset]::UtcNow.ToString('o');error='CRL_REFRESH_FAILED';transport_status=(Get-AuthWireCrlTransportStatus $_.Exception);transport_attempts=[int]$script:AuthWireCrlTransportAttempts}
         throw 'AuthWire CRL refresh failed; existing revocation checks remain enforced.'
     } finally {
+        if($issuer) { $issuer.Dispose() }; if($root) { $root.Dispose() }
         if($locked) { $crlMutex.ReleaseMutex() }; $crlMutex.Dispose()
     }
 }

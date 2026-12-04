@@ -12,13 +12,16 @@ import subprocess
 
 import cryptography
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from kaname.models import dns_name
 from kaname.operations import Operations
-from kaname.pki import PKIService
+from kaname.pki import instant
+from kaname.radius_trust import authority_rows
 from kaname.store import Store
+from tools.radius_ca_files import MARKER, overlap_files
 
 
 STATE = Path('/var/lib/kaname-lab')
@@ -56,6 +59,16 @@ def _server_material(state, fqdn):
     return key_path.read_bytes(), cert_path.read_bytes()
 
 
+def _server_issuer(leaf, issuers):
+    for issuer in issuers:
+        try:
+            leaf.verify_directly_issued_by(issuer)
+        except (InvalidSignature, ValueError):
+            continue
+        return issuer.public_bytes(serialization.Encoding.PEM)
+    raise ValueError('RADIUS server certificate does not match a configured issuer')
+
+
 def generate(output, prefix, state=STATE, listen_ip='127.0.0.1', *, access_events=False, accounting_events=False):
     output, prefix, state = Path(output), Path(prefix), Path(state).absolute()
     listen = ipaddress.ip_address(listen_ip)
@@ -87,19 +100,30 @@ def generate(output, prefix, state=STATE, listen_ip='127.0.0.1', *, access_event
         raise ValueError('Every RADIUS client requires a shared secret')
 
     key_pem, cert_pem = _server_material(state, fqdn)
-    bundle = PKIService(state).public_bundle()
-    issuer = x509.load_pem_x509_certificate(bundle['issuer-ca.pem'])
-    leaf = x509.load_pem_x509_certificate(cert_pem)
-    leaf.verify_directly_issued_by(issuer)
+    with store.connect() as db:
+        db.execute('BEGIN')
+        authorities = authority_rows(db)
+        _, (root_pem, issuer_pem, crl_pem, _) = authorities[0]
+        overlap = overlap_files(db, authorities, instant()) if len(authorities) == 2 else None
+    issuers = list(reversed(overlap.issuers)) if overlap else [x509.load_pem_x509_certificate(issuer_pem)]
+    chain = _server_issuer(x509.load_pem_x509_certificate(cert_pem), issuers)
 
     certdir, cadir = output / 'certs', output / 'ca'
     mods, sites = output / 'mods-enabled', output / 'sites-enabled'
     for directory in (certdir, cadir, mods, sites):
         directory.mkdir(mode=0o700)
     private_file(certdir / 'server-key.pem', key_pem)
-    private_file(certdir / 'server.pem', cert_pem + bundle['issuer-ca.pem'])
-    for name in ('root-ca.pem', 'issuer-ca.pem', 'issuer-crl.pem'):
-        private_file(cadir / name, bundle[name])
+    private_file(certdir / 'server.pem', cert_pem + chain)
+    if overlap:
+        private_file(certdir / 'trusted-roots.pem', b''.join(overlap.roots.values()))
+        for name, pem in overlap.certificates.items():
+            private_file(cadir / name, pem)
+        for name, (_, (crl, _)) in overlap.crls.items():
+            private_file(cadir / name, crl.public_bytes(serialization.Encoding.PEM))
+        private_file(cadir / MARKER, '1\n')
+    else:
+        for name, pem in zip(('root-ca.pem', 'issuer-ca.pem', 'issuer-crl.pem'), (root_pem, issuer_pem, crl_pem)):
+            private_file(cadir / name, pem)
     subprocess.run(['/usr/bin/openssl', 'rehash', str(cadir)], check=True, capture_output=True, timeout=10)
 
     client_lines = []
@@ -200,7 +224,7 @@ $INCLUDE clients.conf
 $INCLUDE sites-enabled/
 ''')
 
-    private_file(mods / 'eap', '''eap {
+    eap = '''eap {
  default_eap_type = tls
  timer_expire = 15
  ignore_unknown_eap_types = no
@@ -227,7 +251,10 @@ $INCLUDE sites-enabled/
   virtual_server = authwire-cert-check
  }
 }
-''')
+'''
+    if overlap:
+        eap = eap.replace('${cadir}/root-ca.pem', '${certdir}/trusted-roots.pem')
+    private_file(mods / 'eap', eap)
     authorization_module = 'kaname.radius_observer' if events_enabled else 'kaname.radius_adapter'
     private_file(mods / 'python3', f'''python3 authwire_authorize {{
  python_path = "{source}:{dependencies}"
