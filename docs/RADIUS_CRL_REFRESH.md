@@ -42,3 +42,27 @@ observing the installed timer/status; source fixtures alone do not prove that.
 Primary implementation references:
 - https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/raddb/mods-available/eap
 - https://github.com/FreeRADIUS/freeradius-server/blob/9071ea041b9172e52eabbba91619afaf3a238795/src/main/tls.c
+
+## Published root CRL in application authorization
+
+The RADIUS callback checks any published root CRL in the certificate binding
+transaction. A stale or invalid published CRL, or a CRL that revokes the active
+issuer, denies access. The post-directory binding check reads it again. Existing
+installations without a published root CRL keep their previous behavior. This
+check runs independently of native OpenSSL CA directory refresh.
+
+## RADIUS authorization during CA overlap
+
+The native EAP-TLS callback supplies the SHA-256 digest of the verified peer
+leaf. Authorization matches it to the complete enrolled certificate and the
+immutable issuer binding. While a previous issuer is retained alongside a
+different active issuer, both generations require this digest and their
+current, signed issuer and root CRLs.
+
+For a rollover rehearsal, `python -m kaname.radius_trust --state-dir <directory>
+--retain-current-issuer-sha256 <expected-fingerprint>` records the current
+public chain and issuer CRL in an audited SQLite transaction. It requires a
+current root CRL in the existing root ledger. The native runtime trust files,
+both CRL publication paths and the authority switch require coordinated
+deployment. The native loopback proof stages both trust chains in a temporary
+directory and verifies that revoking the retained leaf denies only that leaf.

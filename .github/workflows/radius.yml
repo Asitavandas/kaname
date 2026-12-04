@@ -52,6 +52,8 @@ jobs:
         env:
           AUTHWIRE_RADIUS_PREFIX: ${{ runner.temp }}/kaname-freeradius
         run: sudo --preserve-env=AUTHWIRE_RADIUS_PREFIX,RUNNER_ENVIRONMENT "$(command -v python)" -B -m tools.radius_events_systemd_check
+      - name: Native EAP-TLS against active and retained CA chains
+        run: python -m tools.radius_overlap_lab --radius-prefix "$RUNNER_TEMP/kaname-freeradius"
       - name: Normal-mode native loopback EAP-TLS, policy and authenticated VLAN responses
         run: |
           python -m tools.radius_lab --access-events --require-certificate-sha256 --radius-prefix "$RUNNER_TEMP/kaname-freeradius" --report "$RUNNER_TEMP/kaname-radius-proof.json"

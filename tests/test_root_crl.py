@@ -15,9 +15,13 @@ from datetime import timedelta
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from kaname.pki import PKIError, PKIService, instant, public_der
+from kaname.radius import CertificateReference, CurrentDirectoryAccount, TLSAuthorization
+from kaname.radius_registry import CertificateRegistry
 from kaname.root_crl import RootCRLService, enforce_if_present, validate_crl, write_public_new
+from kaname.store import Store
 from .helpers import config
 from .test_pki import PASSWORD, csr
 
@@ -73,6 +77,61 @@ class RootCRLTests(unittest.TestCase):
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS pki_root_crls(root_sha256 TEXT PRIMARY KEY,crl BLOB,number INTEGER)')
             db.execute('INSERT OR REPLACE INTO pki_root_crls VALUES (?,?,?)',(self.fingerprint,data,number))
+
+    def radius_binding(self):
+        serial = 0x12ab
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Fixture machine')])
+        leaf = (x509.CertificateBuilder().subject_name(subject).issuer_name(self.issuer.subject)
+                .public_key(self.leaf_key.public_key()).serial_number(serial)
+                .not_valid_before(self.now - timedelta(days=1)).not_valid_after(self.now + timedelta(days=1))
+                .add_extension(x509.BasicConstraints(False, None), True)
+                .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), False)
+                .add_extension(x509.KeyUsage(True, False, True, False, False, False, False, False, False), True)
+                .sign(self.issuer_key, hashes.SHA256()))
+        ref = CertificateReference(self.issuer.fingerprint(hashes.SHA256()).hex(), format(serial, 'x'))
+        account = CurrentDirectoryAccount(config()['ad_domain'], '6b76a1ea-d58e-422d-a8bb-634684edc469',
+                                          'S-1-5-21-1-2-3-1100', 'computer', True,
+                                          frozenset({'S-1-5-21-1-2-3-2100'}))
+        with self.db() as db:
+            db.execute('''CREATE TABLE radius_certificate_bindings(issuer_sha256 TEXT,serial TEXT,
+                          domain TEXT,object_guid TEXT,sid TEXT,kind TEXT,active INTEGER,
+                          PRIMARY KEY(issuer_sha256,serial))''')
+            db.execute('INSERT INTO pki_certificates(serial,certificate) VALUES (?,?)',
+                       (ref.serial, leaf.public_bytes(PEM)))
+            db.execute('INSERT INTO radius_certificate_bindings VALUES (?,?,?,?,?,?,1)',
+                       (ref.issuer_sha256, ref.serial, account.domain, account.object_guid, account.sid, account.kind))
+        return ref, account
+
+    def test_radius_stops_returning_binding_when_published_issuer_is_revoked(self):
+        ref, _ = self.radius_binding()
+        registry = CertificateRegistry(Store(self.temp.name))
+        self.assertIsNotNone(registry.lookup(ref))
+        self.refresh(initialize=True)
+        self.assertIsNotNone(registry.lookup(ref))
+        self.set_ledger(self.signed(entries=(self.issuer.serial_number,), number=2), number=2)
+        self.assertIsNone(registry.lookup(ref))
+
+    def test_radius_rejects_stale_root_crl_or_ledger_with_wrong_number(self):
+        ref, _ = self.radius_binding()
+        registry = CertificateRegistry(Store(self.temp.name))
+        for data, number in ((self.signed(at=self.now - timedelta(days=2), days=1), 1),
+                             (self.signed(), 2)):
+            with self.subTest(number=number):
+                self.set_ledger(data, number=number)
+                self.assertIsNone(registry.lookup(ref))
+
+    def test_radius_rechecks_root_revocation_after_directory_lookup(self):
+        ref, account = self.radius_binding()
+        self.refresh(initialize=True)
+
+        def lookup(domain, guid):
+            self.set_ledger(self.signed(entries=(self.issuer.serial_number,), number=2), number=2)
+            return account
+
+        service = TLSAuthorization([], registry=CertificateRegistry(Store(self.temp.name)),
+                                   directory=SimpleNamespace(lookup=lookup))
+        result = service.authorize(ref, nas_ip='127.0.0.1', access_type='wired')
+        self.assertEqual((result.action, result.reason), ('deny', 'CERTIFICATE_BINDING_CHANGED'))
 
     def test_status_is_read_only_and_explicitly_missing(self):
         before=self.digest(); status=self.service.status(now=self.now)

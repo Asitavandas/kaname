@@ -62,13 +62,13 @@ def leaf(key, issuer, signing_key, name, *, expired=False, purpose=ExtendedKeyUs
             .sign(signing_key, hashes.SHA256()))
 
 
-def material(root):
+def material(root, *, password=None):
     """Create unrelated, disposable CA/state; test-only client signing lives here."""
     pki = PKIService(root / 'state')
     pki.store.save(0, config={'appliance_fqdn': FQDN, 'ad_domain': DOMAIN,
                            'dc_ips': ['127.0.0.1'], 'radius_clients': [],
                            'access_modes': ['wired', 'wireless']})
-    password = secrets.token_hex(24).encode()
+    password = password or secrets.token_hex(24).encode()
     pki.initialize(password)
     with pki.store.connect() as db:
         row = db.execute('SELECT issuer_cert,issuer_key FROM pki_authority WHERE id=1').fetchone()
@@ -154,7 +154,8 @@ def fixture(info):
                                'enabled': True, 'security_group_sids': [GROUP]}}}
 
 
-def configuration(root, prefix, port, secret, *, access_events=False, accounting_port=None):
+def configuration(root, prefix, port, secret, *, access_events=False, accounting_port=None,
+                  production_adapter=False):
     libraries = list(prefix.rglob('rlm_python3.so'))
     if len(libraries) != 1:
         raise RuntimeError('Pinned build must include exactly one rlm_python3 module')
@@ -257,6 +258,10 @@ $INCLUDE sites-enabled/
     private_file(shim / 'kaname_lab_module.py',
                  'from tests.radius_fixture import authorize as lab_authorize\n'
                  'def authorize(pairs):\n    return lab_authorize(pairs, ' + repr(str(root)) + ')\n')
+    native_source = '''  update request {
+   Packet-Src-IP-Address := "%{Packet-Src-IP-Address}"
+  }
+''' if production_adapter else ''
     private_file(sites / 'kaname', f'''server kaname-lab {{
  listen {{
   type = auth
@@ -278,7 +283,7 @@ server kaname-cert-check {{
   update control {{
    Auth-Type := Reject
   }}
-  kaname_lab
+{native_source}  kaname_lab
  }}
 }}
 ''')
