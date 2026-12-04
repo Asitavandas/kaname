@@ -504,7 +504,7 @@ def drop_case(port, secret, name, *, source='127.0.0.1', mac='invalid', non_eap=
             'silently_discarded': not non_eap}
 
 
-def run_lab(prefix, *, debug=False, access_events=False):
+def run_lab(prefix, *, debug=False, access_events=False, require_certificate_sha256=False):
     if os.name != 'posix' or not shutil.which('eapol_test'):
         raise RuntimeError('Linux and native eapol_test are required')
     binary = prefix / 'sbin' / 'radiusd'
@@ -545,6 +545,10 @@ def run_lab(prefix, *, debug=False, access_events=False):
                 def case(name, cert='computer', expected=3, reason=None, change=None, *, history_busy=False, expected_vlan=33, **options):
                     data = fixture(info)
                     data['case'] = name
+                    if require_certificate_sha256:
+                        pem = (root / 'certs' / (cert + '.pem')).read_bytes()
+                        leaf_cert = x509.load_pem_x509_certificate(pem)
+                        data['expected_certificate_sha256'] = leaf_cert.fingerprint(hashes.SHA256()).hex()
                     if change:
                         change(data)
                     # Synthetic enrollment rows only in this disposable state.
@@ -572,6 +576,14 @@ def run_lab(prefix, *, debug=False, access_events=False):
                         fact = eap_case(root, relay, secret, name, cert, expected=expected, reason=reason, expected_vlan=expected_vlan, **options)
                     finally:
                         if blocker is not None: blocker.close()
+                    if require_certificate_sha256:
+                        events = [json.loads(line) for line in (root / 'decisions.jsonl').read_text().splitlines()]
+                        matched = [event for event in events if event['case'] == name]
+                        if reason and (len(matched) != 1 or not matched[0]['certificate_sha256_verified']):
+                            raise AssertionError(name + ': native SHA-256 did not match the client leaf')
+                        if not reason and matched:
+                            raise AssertionError(name + ': TLS failure reached certificate authorization')
+                        fact['verified_peer_sha256'] = bool(matched)
                     if access_events:
                         page = event_history(root / 'state', {})
                         rows = [r for r in page['events'] if r['id'] > before_events]
@@ -788,6 +800,7 @@ def run_lab(prefix, *, debug=False, access_events=False):
             'production_radius_enabled': False, 'secrets_exported': False,
             'persistent_registry_tested': True,
             'access_events_observed': access_events,
+            'verified_peer_sha256_asserted': require_certificate_sha256,
             'case_count': len(facts), 'cases': facts}
 
 
@@ -797,8 +810,10 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--debug', action='store_true', help='Also support the explicit debug-mode comparison')
     parser.add_argument('--access-events', action='store_true')
+    parser.add_argument('--require-certificate-sha256', action='store_true')
     args = parser.parse_args()
-    result = run_lab(args.radius_prefix.resolve(), debug=args.debug, access_events=args.access_events)
+    result = run_lab(args.radius_prefix.resolve(), debug=args.debug, access_events=args.access_events,
+                     require_certificate_sha256=args.require_certificate_sha256)
     private_file(args.report, json.dumps(result, indent=2) + '\n')
     print('KANAME_RADIUS_REPORT_BEGIN')
     print(json.dumps(result, indent=2))
