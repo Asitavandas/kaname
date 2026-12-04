@@ -94,3 +94,12 @@ trust in both server roots before the switch. The replay restores the
 original signer and server certificate while retaining the successor trust
 chain, the issuance records created during cutover and the newer signed CRL.
 Run it with `python -m tools.radius_cutover_lab --radius-prefix <prefix>`.
+
+To prepare a same-root successor from an authorized operator console, run
+`python -m tools.radius_ca_stage --state-dir <state> --output <private-directory>
+--expected-current-issuer-sha256 <fingerprint>`. Run the reviewed source from a
+protected location and give it a private output parent outside the live state.
+The operator enters the current CA passphrase in the console. The output
+contains the public chain, initial signed CRL, encrypted successor issuer key
+and manifest. Production still uses the original signer until a separate
+approved activation.

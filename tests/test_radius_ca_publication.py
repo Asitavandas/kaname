@@ -3,6 +3,7 @@ import base64
 from contextlib import closing
 import http.client
 import json
+import os
 from pathlib import Path
 import secrets
 import ssl
@@ -11,13 +12,16 @@ import threading
 import unittest
 
 from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 
 from kaname.crl_distribution import public_crls
+from kaname.pki import public_der
 from kaname.radius_trust import import_retained_crls
 from kaname.server import DevelopmentServer
 from kaname.store import Store
 from tests.test_radius_overlap import rollover_fixture, sha256, signed_crl
 from tools.linux_initialize import create_web_certificate
+from tools.radius_ca_stage import stage_issuer
 
 
 class CAPublicationTests(unittest.TestCase):
@@ -38,6 +42,29 @@ class CAPublicationTests(unittest.TestCase):
 
     def read_crl(self, response, name):
         return x509.load_der_x509_crl(base64.b64decode(response[name], validate=True))
+
+    @unittest.skipUnless(os.name == 'posix', 'Private POSIX staging directory')
+    def test_stage_issuer_under_existing_root_without_mutating_authority(self):
+        m = self.material
+        expected = sha256(m.new_issuer)
+        database = self.store.root / 'kaname.sqlite3'
+        before = database.read_bytes()
+        output = self.store.root / 'issuer-candidate'
+        with self.assertRaises(ValueError):
+            stage_issuer(self.store.root, output, expected, b'this-passphrase-is-incorrect')
+        self.assertFalse(output.exists())
+        result = stage_issuer(self.store.root, output, expected, m.password)
+        issuer = x509.load_pem_x509_certificate((output / 'issuer-ca.pem').read_bytes())
+        root = x509.load_pem_x509_certificate((output / 'root-ca.pem').read_bytes())
+        key_data = (output / 'issuer-key.encrypted.pem').read_bytes()
+        key = serialization.load_pem_private_key(key_data, m.password)
+        self.assertEqual(sha256(m.new_root), sha256(root))
+        self.assertNotEqual(expected, sha256(issuer))
+        self.assertEqual(result['predecessor_issuer_sha256'], expected)
+        issuer.verify_directly_issued_by(root)
+        self.assertEqual(public_der(key.public_key()), public_der(issuer.public_key()))
+        self.assertTrue(x509.load_pem_x509_crl((output / 'issuer-crl.pem').read_bytes()).is_signature_valid(issuer.public_key()))
+        self.assertEqual(before, database.read_bytes())
 
     def test_https_selects_the_exact_issuer_and_keeps_the_existing_default(self):
         m = self.material
