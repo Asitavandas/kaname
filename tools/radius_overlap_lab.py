@@ -55,6 +55,10 @@ def run_lab(prefix):
         runtime = root / 'runtime'
         runtime.mkdir(mode=0o700)
         generate(runtime, prefix, root / 'state')
+        ca = runtime / 'ca'
+        for name, expected in zip(('root-ca.pem', 'issuer-ca.pem', 'issuer-crl.pem'), material.successor[:3]):
+            if (ca / name).read_bytes() != expected:
+                raise AssertionError('The appliance dashboard paths should expose the active CA')
         module = runtime / 'mods-enabled/python3'
         config = module.read_text().replace('module = kaname.radius_adapter', 'module = overlap_fixture')
         # Only the directory service is synthetic. Keep generated TLS, trust,
@@ -93,8 +97,8 @@ def run_lab(prefix):
                                  revoked=material.old.serial_number, number=material.active[3] + 1,
                                  entries=x509.load_pem_x509_crl(material.active[2]))
             import_retained_crls(root / 'state', sha256(material.old_issuer), issuer_crl=revoked)
-            result = sync(root / 'state', runtime / 'ca')
-            published = runtime / 'ca' / crl_name(material.old_issuer)
+            result = sync(root / 'state', ca)
+            published = ca / crl_name(material.old_issuer)
             if result['updated_crls'] != 1 or published.read_bytes() != revoked:
                 raise AssertionError('The runtime timer did not publish the retained issuer CRL')
         # A fresh disposable process proves native CRL enforcement separately

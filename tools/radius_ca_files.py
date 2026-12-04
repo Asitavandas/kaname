@@ -49,4 +49,9 @@ def overlap_files(db, rows, now):
             if existing and existing[1][0].public_bytes(PEM) != crl[0].public_bytes(PEM):
                 raise PKIError('CONFLICTING_CRLS_FOR_SAME_SIGNER')
             files.crls[filename] = (cert, crl)
+    # Existing appliance status reads these paths for the active chain.
+    active_issuer = files.issuers[0]
+    files.certificates['root-ca.pem'] = files.certificates.pop(next(iter(files.roots)))
+    files.certificates['issuer-ca.pem'] = files.certificates.pop(certificate_name(active_issuer))
+    files.crls['issuer-crl.pem'] = files.crls.pop(crl_name(active_issuer))
     return files
