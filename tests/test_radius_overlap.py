@@ -30,18 +30,20 @@ def name(value):
     return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, value)])
 
 
-def signed_crl(ca, key, now, *, revoked=None, number=1):
+def signed_crl(ca, key, now, *, revoked=None, number=1, entries=(), days=1):
     builder = (x509.CertificateRevocationListBuilder().issuer_name(ca.subject)
-               .last_update(now).next_update(now + timedelta(days=1))
+               .last_update(now).next_update(now + timedelta(days=days))
                .add_extension(x509.CRLNumber(number), False)
                .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), False))
+    for entry in entries:
+        builder = builder.add_revoked_certificate(entry)
     if revoked is not None:
         builder = builder.add_revoked_certificate(x509.RevokedCertificateBuilder()
                 .serial_number(revoked).revocation_date(now).build())
     return builder.sign(key, hashes.SHA256()).public_bytes(PEM)
 
 
-def rollover_fixture(root, secret):
+def rollover_fixture(root, secret, *, auth_port=18120):
     """Prepare enrolled leaves for two independently rooted, test-only chains."""
     password = secrets.token_hex(24).encode()
     info = material(root, password=password)
@@ -51,18 +53,23 @@ def rollover_fixture(root, secret):
     revision = Operations(store).save_network(store.snapshot()['revision'], {
         'vlans': [{'id': 33, 'name': 'Test', 'description': ''}],
         'radius_clients': [{'name': 'Loopback', 'ip': '127.0.0.1', 'secret': secret, 'access_type': 'wired'}],
-        'authentication_port': 18120, 'accounting_port': 18130,
+        'authentication_port': auth_port, 'accounting_port': 18130,
     })['revision']
     store.save(revision, policies=[policy()])
     with store.connect() as db:
         active = db.execute('SELECT root_cert,issuer_cert,crl,crl_number FROM pki_authority WHERE id=1').fetchone()
-        old_key_pem, = db.execute('SELECT issuer_key FROM pki_authority WHERE id=1').fetchone()
+        old_root_key_pem, old_key_pem = db.execute('SELECT root_key,issuer_key FROM pki_authority WHERE id=1').fetchone()
         db.execute('''CREATE TABLE radius_certificate_bindings (
             issuer_sha256 TEXT,serial TEXT,domain TEXT,object_guid TEXT,sid TEXT,kind TEXT,
             active INTEGER,PRIMARY KEY(issuer_sha256,serial))''')
         db.execute('INSERT INTO radius_certificate_bindings VALUES (?,?,?,?,?,?,1)',
                    (info['issuer_sha256'], info['serials']['computer'], DOMAIN, GUID, SID, 'computer'))
     old_root, old_issuer = (x509.load_pem_x509_certificate(pem) for pem in active[:2])
+    server = root / 'state/radius'
+    server.mkdir(mode=0o700)
+    private_file(server / 'server-key.pem', (root / 'certs/server-key.pem').read_bytes())
+    server_cert = x509.load_pem_x509_certificate((root / 'certs/server.pem').read_bytes())
+    private_file(server / 'server.pem', server_cert.public_bytes(PEM))
     old_root_crl = RootCRLService(root / 'state').refresh(password, sha256(old_root), initialize=True, now=now)
     retain_current_authority(root / 'state', sha256(old_issuer), now=now)
     old_leaf = x509.load_pem_x509_certificate((root / 'certs/computer.pem').read_bytes())
@@ -88,6 +95,7 @@ def rollover_fixture(root, secret):
         PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     return SimpleNamespace(store=store, now=now, active=active, successor=successor, old=old_leaf, new=new_leaf,
                            old_root=old_root, old_root_crl=old_root_crl, old_issuer=old_issuer,
+                           old_root_key=serialization.load_pem_private_key(old_root_key_pem, password),
                            old_issuer_key=serialization.load_pem_private_key(old_key_pem, password),
                            new_root=new_root, new_root_key=root_key, new_issuer=new_issuer, new_root_crl=root_crl)
 

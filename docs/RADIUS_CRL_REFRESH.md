@@ -62,7 +62,28 @@ current, signed issuer and root CRLs.
 For a rollover rehearsal, `python -m kaname.radius_trust --state-dir <directory>
 --retain-current-issuer-sha256 <expected-fingerprint>` records the current
 public chain and issuer CRL in an audited SQLite transaction. It requires a
-current root CRL in the existing root ledger. The native runtime trust files,
-both CRL publication paths and the authority switch require coordinated
-deployment. The native loopback proof stages both trust chains in a temporary
-directory and verifies that revoking the retained leaf denies only that leaf.
+current root CRL in the existing root ledger.
+
+The generated runtime includes both trust chains and uses stable
+OpenSSL lookup files for their signed CRLs. It can continue presenting a server
+certificate issued by the retained chain. The timer verifies the installed
+anchors and advances signed CRLs in place. A chain change goes through runtime
+configuration generation and a controlled service rollout. Issuers sharing a
+subject and signing key must use the same signed CRL for that identity.
+
+The HTTPS feed at `/api/public/crls/<issuer-sha256>` serves the selected
+active or retained chain. The Windows client selects this feed using its
+installed issuer certificate and keeps the existing signature checks and HTTPS
+pin. A scoped HTTP 404 can use the existing active-chain endpoint within the
+same request limit.
+
+An operator can submit externally signed PEM lists for the retained authority
+using `python -m kaname.radius_trust --state-dir <directory>
+--retained-issuer-sha256 <fingerprint> --root-crl <file> --issuer-crl <file>`.
+Either list can be supplied individually. Both supplied lists are committed
+together after checking signatures, freshness, sequence numbers and prior
+revocations. The import uses the public certificate and existing CRL ledgers.
+
+The native loopback proof generates the runtime with both chains, uses the
+timer to publish a new retained issuer CRL, and checks that FreeRADIUS denies the
+revoked leaf while the active chain continues to authenticate.

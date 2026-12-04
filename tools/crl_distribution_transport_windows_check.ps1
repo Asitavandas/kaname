@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $t=$null;$e=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($ClientScript,[ref]$t,[ref]$e)
 if($e.Count){throw 'Client parse failed'}
-foreach($name in 'Get-AuthWireCrlTransportStatus','New-AuthWireCrlRequest','Get-AuthWireCrlResponse'){
+foreach($name in 'Find-AuthWireCrlWebException','Get-AuthWireCrlTransportStatus','New-AuthWireCrlRequest','Get-AuthWireCrlResponse','Get-AuthWireCrlIssuerPin'){
  $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
  if(!$fn){throw 'Production transport function missing'}
  . ([scriptblock]::Create($fn.Extent.Text))
@@ -18,17 +18,26 @@ $request.Abort()
 Add-Type -TypeDefinition @'
 using System;
 using System.Net;
+public sealed class AuthWireCrlFaultResponse : WebResponse {
+ public HttpStatusCode StatusCode { get; private set; }
+ public AuthWireCrlFaultResponse(HttpStatusCode status) { StatusCode=status; }
+ public override void Close() {}
+}
 public sealed class AuthWireCrlFaultRequest {
  public string Status;
  public object GetResponse() {
   if(Status=="OK")return new object();
+  if(Status=="NotFound" || Status=="ServiceUnavailable")
+   throw new WebException("synthetic HTTP error",null,WebExceptionStatus.ProtocolError,
+                           new AuthWireCrlFaultResponse((HttpStatusCode)Enum.Parse(typeof(HttpStatusCode),Status)));
   throw new WebException("synthetic transport failure",null,(WebExceptionStatus)Enum.Parse(typeof(WebExceptionStatus),Status),null);
  }
 }
 '@
-$script:statuses=@();$script:created=0;$script:waits=0
+$script:statuses=@();$script:created=0;$script:waits=0;$script:urls=@()
 function New-AuthWireCrlRequest([string]$Url){
- if($Url -cne 'https://fixture.invalid/api/public/crls'){throw 'Unexpected fixture destination'}
+ $expected=if($script:urls.Count){$script:urls[$script:created]}else{'https://fixture.invalid/api/public/crls'}
+ if($Url -cne $expected){throw 'Unexpected fixture destination'}
  $r=New-Object AuthWireCrlFaultRequest
  if($script:created -ge $script:statuses.Count){throw 'Request bound exceeded'}
  $r.Status=$script:statuses[$script:created];$script:created++
@@ -51,5 +60,16 @@ foreach($status in 'ConnectFailure','Timeout','ReceiveFailure','ConnectionClosed
 foreach($status in 'TrustFailure','SecureChannelFailure','ProtocolError','ServerProtocolViolation','RequestCanceled','ProxyNameResolutionFailure'){
  $results+=Case ($status+' no retry') @($status) 1 0 $false
 }
+$legacy='https://fixture.invalid/api/public/crls'
+$pin=Get-AuthWireCrlIssuerPin ([Text.Encoding]::ASCII.GetBytes('abc'))
+if($pin -cne 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'){throw 'Issuer selector is not SHA-256'}
+$scoped=$legacy+'/'+$pin
+$script:urls=@($scoped,$legacy);$script:statuses=@('NotFound','OK');$script:created=0
+$null=Get-AuthWireCrlResponse $scoped $legacy
+if($script:created -ne 2){throw 'Legacy fallback exceeded request bound'}
+$script:urls=@($scoped);$script:statuses=@('ServiceUnavailable');$script:created=0
+$ok=$false
+try{$null=Get-AuthWireCrlResponse $scoped $legacy;$ok=$true}catch{}
+if($ok -or $script:created -ne 1){throw 'Scoped failure must not fall back'}
 [pscustomobject]@{event='AUTHWIRE_CRL_TRANSPORT_RETRY_FIXTURE';passed=$true;cases=$results;network_changed=$false;trust_changed=$false}|ConvertTo-Json -Depth 4 -Compress
 
