@@ -66,10 +66,13 @@ class DeviceTests(unittest.TestCase):
         signature=key.sign(raw,padding.PKCS1v15(),hashes.SHA256()) if isinstance(key,rsa.RSAPrivateKey) else key.sign(raw,ec.ECDSA(hashes.SHA256()))
         return base64.b64encode(signature).decode()
 
+    def prepare_enrollment(self, key, principal=PRINCIPAL, *, csr=None):
+        csr = csr or request(key).decode()
+        challenge = self.service.challenge(principal, {'profile_id': self.profile['id'], 'csr': csr})
+        return {'challenge_id': challenge['challenge_id'], 'csr': csr, 'proof': self.proof(key, challenge['payload'])}
+
     def enrollment(self,key=None,principal=PRINCIPAL):
-        key=key or self.key; csr=request(key).decode()
-        challenge=self.service.challenge(principal,{'profile_id':self.profile['id'],'csr':csr})
-        value={'challenge_id':challenge['challenge_id'],'csr':csr,'proof':self.proof(key,challenge['payload'])}
+        value = self.prepare_enrollment(key or self.key, principal)
         return self.service.issue(principal,value),value
 
     def receipt(self,result,key=None,principal=PRINCIPAL):
@@ -81,6 +84,26 @@ class DeviceTests(unittest.TestCase):
 
     def count(self):
         with self.service.store.connect() as db: return db.execute('SELECT count(*) FROM pki_certificates').fetchone()[0]
+
+    def issue_concurrently(self, requests):
+        # Rendezvous at AD resolution, before the serialized database write.
+        # This makes the competing in-flight requests deterministic.
+        together = threading.Barrier(len(requests), timeout=8)
+        resolver = self.service.resolver
+
+        def resolve(*args, **kwargs):
+            result = resolver(*args, **kwargs)
+            together.wait()
+            return result
+
+        def issue(value):
+            try:
+                return self.service.issue(PRINCIPAL, value), None
+            except EnrollmentError as error:
+                return None, error.code
+
+        with patch.object(self.service, 'resolver', resolve), ThreadPoolExecutor(max_workers=len(requests)) as pool:
+            return list(pool.map(issue, requests))
 
     def test_profile_read_waits_out_service_writer_without_sqlite_reader_race(self):
         # Deterministic rollback-journal collision, not a timing-dependent load
@@ -178,6 +201,57 @@ class DeviceTests(unittest.TestCase):
         audits=len(self.service.store.audit()); self.receipt(result)
         self.assertEqual(audits,len(self.service.store.audit()))
         self.assertTrue(all(x['password']=='' for x in self.connections))
+
+    def test_parallel_machine_requests_with_same_csr_share_one_issuance(self):
+        first = self.prepare_enrollment(self.key)
+        second_challenge = self.prepare_enrollment(self.key, csr=first['csr'])
+        self.assertNotEqual(first['challenge_id'], second_challenge['challenge_id'])
+
+        replies = self.issue_concurrently([first, first, second_challenge])
+        issued = replies[0][0]
+        self.assertIsNotNone(issued)
+        self.assertEqual([(issued, None)] * 3, replies)
+        self.receipt(issued)
+
+        with self.service.store.connect() as db:
+            for table in ('pki_certificates', 'pki_client_keys', 'radius_certificate_bindings', 'device_issuances'):
+                self.assertEqual(1, db.execute('SELECT count(*) FROM ' + table).fetchone()[0], table)
+            self.assertEqual([], db.execute('PRAGMA foreign_key_check').fetchall())
+            for prefix in ('device_certificate_issued:', 'device_certificate_installed:'):
+                self.assertEqual(1, db.execute('SELECT count(*) FROM audit WHERE event=?',
+                                              (prefix + issued['serial'],)).fetchone()[0])
+
+    def test_parallel_machine_renewals_with_different_keys_create_one_successor(self):
+        previous, _ = self.enrollment()
+        self.receipt(previous)
+        self.service.request_renewal(previous['serial'], 'test')
+        keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(3)]
+        requests = [self.prepare_enrollment(key) for key in keys]
+
+        replies = self.issue_concurrently(requests)
+        winners = [i for i, (reply, _) in enumerate(replies) if reply is not None]
+        self.assertEqual(1, len(winners), replies)
+        winner = winners[0]
+        successor, _ = replies[winner]
+        self.assertCountEqual([None, 'DEVICE_INSTALLATION_PENDING', 'DEVICE_INSTALLATION_PENDING'],
+                              [error for _, error in replies])
+        self.assertNotEqual(previous['serial'], successor['serial'])
+
+        with self.service.store.connect() as db:
+            self.assertEqual([], db.execute('SELECT serial FROM device_retirements').fetchall())
+        self.assertEqual(successor, self.service.issue(PRINCIPAL, requests[winner]))
+        self.receipt(successor, key=keys[winner])
+        self.receipt(successor, key=keys[winner])
+        for i, value in enumerate(requests):
+            if i != winner:
+                self.reject('DEVICE_RENEWAL_NOT_DUE', lambda: self.service.issue(PRINCIPAL, value))
+
+        with self.service.store.connect() as db:
+            for table in ('pki_certificates', 'pki_client_keys', 'radius_certificate_bindings'):
+                self.assertEqual(2, db.execute('SELECT count(*) FROM ' + table).fetchone()[0], table)
+            self.assertEqual([(previous['serial'],)], db.execute('SELECT serial FROM device_retirements').fetchall())
+            self.assertEqual(1, db.execute('SELECT count(*) FROM audit WHERE event=?',
+                                          ('device_certificate_installed:' + successor['serial'],)).fetchone()[0])
 
     def test_admin_requested_renewal_keeps_current_certificate_until_cutover(self):
         first,_=self.enrollment()
