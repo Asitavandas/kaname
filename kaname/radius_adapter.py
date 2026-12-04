@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives import hashes
 
 from .operations import Operations
 from .policy import Decision
-from .radius import CertificateReference, TLSAuthorization, freeradius_result
+from .radius import CertificateReference, TLSAuthorization, VerifiedClientCertificate, freeradius_result
 from .radius_directory import ConnectorDirectory, LiveDirectory
 from .radius_registry import CertificateRegistry
 from .store import Store
@@ -43,6 +43,14 @@ def issuer_sha256(store):
     return issuer.fingerprint(hashes.SHA256()).hex()
 
 
+def certificate_for_pairs(pairs, store):
+    serial = scalar(pairs, 'TLS-Client-Cert-Serial')
+    name = 'TLS-Client-Cert-SHA256'
+    if any(key == name for key, _ in pairs):
+        return VerifiedClientCertificate(scalar(pairs, name), serial)
+    return CertificateReference(issuer_sha256(store), serial)
+
+
 def client_context(operations, source_ip):
     network = operations.network()
     matches = [client for client in network['radius_clients'] if client['ip'] == source_ip]
@@ -66,7 +74,7 @@ def decision_for_pairs(pairs, *, state=STATE, directory_factory=runtime_director
     operations = Operations(store)
     source_ip = scalar(pairs, 'Packet-Src-IP-Address')
     access_type = client_context(operations, source_ip)
-    reference = CertificateReference(issuer_sha256(store), scalar(pairs, 'TLS-Client-Cert-Serial'))
+    reference = certificate_for_pairs(pairs, store)
     service = TLSAuthorization(
         store.snapshot()['policies'],
         registry=CertificateRegistry(store),

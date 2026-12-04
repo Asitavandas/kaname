@@ -14,7 +14,7 @@ import uuid
 
 from . import radius_adapter
 from .policy import Decision
-from .radius import CertificateReference, freeradius_result, serial_number
+from .radius import freeradius_result, serial_number
 from .radius_registry import CertificateRegistry
 from .radius_events import append, class_attribute, packet_key, utc, REASONS, EventStorageError, _private, BUSY_SECONDS
 
@@ -59,7 +59,7 @@ def decision_context(decision, pairs, state):
     binding = None
     try:
         store = ReadOnlyRegistryStore(state)
-        cert = CertificateReference(radius_adapter.issuer_sha256(store), serial)
+        cert = radius_adapter.certificate_for_pairs(pairs, store)
         binding = CertificateRegistry(store).lookup(cert)
     except Exception:
         pass  # Keep the known decision/TLS serial even if optional lookup fails.

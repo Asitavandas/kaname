@@ -56,6 +56,18 @@ class CertificateReference:
 
 
 @dataclass(frozen=True)
+class VerifiedClientCertificate:
+    """Identity of the peer leaf supplied by the native EAP-TLS virtual server."""
+    sha256: str
+    serial: str
+
+    def __post_init__(self):
+        if type(self.sha256) is not str or not re.fullmatch(r'[0-9a-f]{64}', self.sha256):
+            raise ValidationError('A native client certificate fingerprint is required')
+        object.__setattr__(self, 'serial', serial_number(self.serial))
+
+
+@dataclass(frozen=True)
 class CertificateBinding:
     certificate: CertificateReference
     domain: str
@@ -125,14 +137,16 @@ class TLSAuthorization:
     def authorize(self, certificate, *, nas_ip, access_type):
         # These arguments originate in the configured native TLS adapter.
         try:
-            if type(certificate) is not CertificateReference:
+            if type(certificate) not in (CertificateReference, VerifiedClientCertificate):
                 return Decision('deny', 'IDENTITY_NOT_VERIFIED')
             nas_ip = address(nas_ip)
             enum(access_type, {'wired', 'wireless'})
             if self.registry is None:
                 return Decision('deny', 'CERTIFICATE_UNBOUND')
             binding = self.registry.lookup(certificate)
-            if type(binding) is not CertificateBinding or binding.certificate != certificate:
+            if type(binding) is not CertificateBinding or binding.certificate.serial != certificate.serial:
+                return Decision('deny', 'CERTIFICATE_UNBOUND')
+            if type(certificate) is CertificateReference and binding.certificate != certificate:
                 return Decision('deny', 'CERTIFICATE_UNBOUND')
             if not binding.active:
                 return Decision('deny', 'CERTIFICATE_INACTIVE')

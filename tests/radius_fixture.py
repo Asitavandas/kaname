@@ -38,7 +38,22 @@ def authorize(pairs, root, *, observe=False):
         data = strict_json((root / 'fixture.json').read_bytes())
         if data['lab_only'] is not True or data['nas_ip'] != '127.0.0.1':
             raise ValueError('Only a loopback fixture is supported')
-        if scalar(pairs, 'TLS-Client-Cert-Issuer') != data['issuer_dn']:
+        class Directory:
+            def lookup(self, domain, guid):
+                # Deliberately synthetic. The runtime must use a LIVE AD provider.
+                if not data['directory_available']:
+                    raise DirectoryUnavailable()
+                row = data['accounts'].get(guid)
+                if row is None:
+                    return None
+                row = dict(row)
+                row['security_group_sids'] = frozenset(row['security_group_sids'])
+                return CurrentDirectoryAccount(**row)
+
+        if data.get('use_production_adapter') is True:
+            from kaname.radius_adapter import decision_for_pairs
+            decision = decision_for_pairs(pairs, state=root / 'state', directory_factory=lambda _: Directory())
+        elif scalar(pairs, 'TLS-Client-Cert-Issuer') != data['issuer_dn']:
             decision = Decision('deny', 'CERTIFICATE_ISSUER_MISMATCH')
         else:
             cert = CertificateReference(data['issuer_sha256'], scalar(pairs, 'TLS-Client-Cert-Serial'))
@@ -47,18 +62,6 @@ def authorize(pairs, root, *, observe=False):
                 def lookup(self, reference):
                     row = data['bindings'].get(reference.serial)
                     return CertificateBinding(reference, **row) if row else None
-
-            class Directory:
-                def lookup(self, domain, guid):
-                    # Deliberately synthetic. The runtime must use a LIVE AD provider.
-                    if not data['directory_available']:
-                        raise DirectoryUnavailable()
-                    row = data['accounts'].get(guid)
-                    if row is None:
-                        return None
-                    row = dict(row)
-                    row['security_group_sids'] = frozenset(row['security_group_sids'])
-                    return CurrentDirectoryAccount(**row)
 
             registry = CertificateRegistry(Store(root / 'state')) if data.get('persistent_registry') is True else Registry()
             service = TLSAuthorization(data['policies'], registry=registry, directory=Directory())
