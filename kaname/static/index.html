@@ -149,6 +149,7 @@
 
 <section id="network-devices" class="view" hidden>
 <div class="section-head"><div><h2>Ağ cihazları</h2><p>Switch, erişim noktası ve controller envanterini hazırlayın.</p></div><span class="subtle-badge">Envanter</span></div>
+<div id="inventory-content" hidden>
 <div class="management-grid">
 <article class="health-card"><h3>Manual</h3><p>Ayarları siz uygularsınız. ΛuthWire cihazınıza bağlanmaz.</p></article>
 <article class="health-card"><h3>Read Only</h3><p>İleride yalnız okuma bağlantısı. Bu sürümde etkin değil.</p></article>
@@ -163,6 +164,24 @@
 <label>Yönetim modu<select id="inventory-mode"><option value="manual">Manual</option><option value="read_only">Read Only · Hazırlık</option><option value="managed">Managed · Hazırlık</option><option value="import">Import · Hazırlık</option></select></label><label>Bağlantı tipi<select id="inventory-connection"><option value="none">Bağlantı yok</option><option value="direct">Direct · SSH / API</option><option value="cloud">Cloud yönetimi · Vendor API</option></select></label><label>Not<input id="inventory-notes" maxlength="512"></label>
 </div><p id="inventory-mode-help" class="hint"></p><div class="actions"><button id="inventory-save" type="submit" class="primary" data-write="network.devices">Cihazı kaydet</button><button id="inventory-cancel" type="button">Vazgeç</button></div></form></details>
 <p class="hint">Bu ekran envanter kaydeder. Cihaz bağlantısı ve RADIUS istemci tanımı ayrı işlemlerdir.</p>
+</div>
+<details id="meraki-connection" hidden>
+  <summary>Cisco Meraki bağlantısı</summary>
+  <p>Test organizasyonuna salt okunur erişimi olan bir Dashboard API anahtarı kullanın.</p>
+  <p id="meraki-status" role="status"></p>
+  <form id="meraki-form">
+    <div class="fields">
+      <label>Organizasyon kimliği <input id="meraki-organization" maxlength="128" required></label>
+      <label>Yeni API anahtarı <input id="meraki-key" type="password" autocomplete="new-password" maxlength="4100" required></label>
+    </div>
+    <div class="actions">
+      <button id="meraki-save" type="submit" class="primary">Bağlantıyı kaydet</button>
+      <button id="meraki-test" type="button">Kayıtlı bağlantıyı test et</button>
+      <button id="meraki-clear" type="button">Bağlantıyı kaldır</button>
+    </div>
+  </form>
+  <p id="meraki-feedback" role="status" aria-live="polite"></p>
+</details>
 </section>
 <section id="vlans" class="view" hidden><h2>Ağlar / VLAN</h2><p>VLAN adlarını ve ID değerlerini tanımlayın. Cihaz üzerindeki VLAN ayarlarını manuel hazırlayın.</p><div id="vlan-list"></div><form id="vlan-form"><div class="fields"><label>VLAN ID<input id="vlan-id" type="number" min="1" max="4094" required></label><label>VLAN adı<input id="vlan-name" maxlength="128" required></label><label>Açıklama<input id="vlan-description" maxlength="256"></label></div><button type="submit" data-write="network.vlans" class="primary">VLAN'ı kaydet</button><button id="vlan-cancel" type="button">Vazgeç</button></form></section>
 <section id="radius-clients" class="view" hidden><h2>Ağ cihazları</h2><p>Switch/AP'nin RADIUS isteklerinde kullandığı kaynak IP'yi ve aynı shared secret değerini iki tarafta tanımlayın.</p><form id="radius-ports-form"><div class="fields"><label>Kimlik doğrulama portu (UDP)<input id="radius-auth-port" type="number" min="1" max="65535" value="1812" required></label><label>Kayıt portu (UDP)<input id="radius-account-port" type="number" min="1" max="65535" value="1813" required></label></div><button type="submit" data-write="network.radius">Portları kaydet</button></form><div id="radius-list"></div><form id="radius-form"><div class="fields"><label>Cihaz adı<input id="radius-name" maxlength="128" required></label><label>RADIUS kaynak IP<input id="radius-ip" maxlength="64" required></label><label>Erişim türü<select id="radius-access-type"><option value="wired">Kablolu (wired)</option><option value="wireless">Kablosuz (wireless)</option></select></label><label>Shared secret<input id="radius-secret" type="password" autocomplete="new-password" minlength="16" maxlength="128" placeholder="Yeni değer girin veya oluşturun; mevcut değeri korumak için boş bırakın"></label></div><div class="actions"><button id="radius-generate" type="button" data-write="network.radius">Shared secret oluştur</button><button id="radius-show" type="button" data-write="network.radius">Göster/Gizle</button></div><button type="submit" data-write="network.radius" class="primary">Cihazı kaydet</button><button id="radius-cancel" type="button">Vazgeç</button></form><pre id="radius-instructions"></pre><p class="hint">RADIUS istemcisi kaynak IP + shared secret + erişim türü ile doğrulanır. Accounting bu ilk production sürümünde henüz etkin değildir.</p></section>

@@ -33,6 +33,8 @@ from .dashboard import summary as dashboard_summary
 from .resources import snapshot as resource_snapshot
 from .directory_sync import DirectorySync
 from .vault import VaultError
+from .meraki import MerakiError
+from .meraki_connection import MerakiConnection
 from .admin import AdminStore, AdminError, COOKIE, TTL, IDLE, RESOURCES, permits
 
 STATIC = Path(__file__).parent / 'static'
@@ -96,6 +98,7 @@ class DevelopmentServer(ThreadingHTTPServer):
             self.directory_health_reader = check_linux_directory
         self.operations = Operations(self.store)
         self.planning = Planning(self.operations)
+        self.meraki = MerakiConnection(self.operations)
         self.deployment = Deployment(self.operations)
         self.services = Services()
         self.public_name = public_name
@@ -755,6 +758,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Host') not in self.server.hosts:
             self.respond(403, {'error': 'INVALID_HOST'})
             return
+        if self.path == '/api/network/meraki':
+            if self.guard(resource='network.meraki'):
+                self.respond(200, self.server.meraki.status())
+            return
         if urlsplit(self.path).path == '/api/deployment/staging-write':
             self.staging_write_admin(); return
         if urlsplit(self.path).path == '/api/deployment/candidates':
@@ -978,6 +985,9 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {'error': 'NOT_FOUND'})
 
     def do_POST(self):
+        if self.path in {'/api/network/meraki/save', '/api/network/meraki/clear', '/api/network/meraki/test'}:
+            self.meraki_post()
+            return
         if self.path in {'/api/deployment/staging-write/review', '/api/deployment/staging-write/create'}:
             self.staging_write_admin(write=True); return
         if self.path in {'/api/deployment/candidates/preview','/api/deployment/candidates/record','/api/deployment/candidates/verify/preview','/api/deployment/candidates/verify/create','/api/deployment/candidates/scope/preview','/api/deployment/candidates/scope/create','/api/deployment/candidates/combined/preview','/api/deployment/candidates/combined/create','/api/deployment/candidates/combined-scope/preview','/api/deployment/candidates/combined-scope/create','/api/deployment/candidates/staging-preview/preview','/api/deployment/candidates/staging-preview/create'}:
@@ -1188,4 +1198,43 @@ class Handler(BaseHTTPRequestHandler):
             self.store_error(error)
         except OSError:
             self.respond(503, {'error': 'STORE_UNAVAILABLE'})
+
+    def meraki_post(self):
+        if not self.guard(write=True, resource='network.meraki'):
+            return
+        if not self.server.tls:
+            self.respond(403, {'error': 'MERAKI_HTTPS_REQUIRED'})
+            return
+        try:
+            data = self.read_body()
+            action = self.path.rsplit('/', 1)[1]
+            fields = {'expected_revision', 'connection'} if action == 'save' else {'expected_revision'}
+            keys(data, fields, fields)
+            expected = data['expected_revision']
+            if action == 'save':
+                result = self.server.meraki.save(expected, data['connection'])
+            elif action == 'clear':
+                result = self.server.meraki.clear(expected)
+            else:
+                result = self.server.meraki.probe(expected)
+            self.respond(200, result)
+        except ConflictError:
+            self.respond(409, {'error': 'REVISION_CONFLICT'})
+        except MerakiError as error:
+            status = {
+                'MERAKI_RATE_LIMITED': 429, 'MERAKI_PROBE_BUSY': 409,
+                'MERAKI_TIMEOUT': 504, 'MERAKI_UNAVAILABLE': 502,
+                'MERAKI_TLS_VERIFICATION_FAILED': 502, 'MERAKI_INVALID_RESPONSE': 502,
+                'MERAKI_RESPONSE_TOO_LARGE': 502, 'MERAKI_INVALID_LINK': 502,
+            }.get(error.code, 400)
+            result = {'error': error.code}
+            if error.retry_after is not None:
+                result['retry_after'] = error.retry_after
+            self.respond(status, result)
+        except VaultError:
+            self.respond(503, {'error': 'SECRET_STORE_UNAVAILABLE'})
+        except (AdminError, ValidationError, TypeError, ValueError):
+            self.respond(400, {'error': 'INVALID_INPUT'})
+        except sqlite3.Error as error:
+            self.store_error(error)
 

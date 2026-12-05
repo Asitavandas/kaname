@@ -23,6 +23,7 @@ RESOURCES = {
     'directory.catalog': ['User&Authentication', 'Users/User Groups'],
     'system.administrators': ['System', 'Administrators'], 'system.profiles': ['System', 'Admin Profiles'],
     'network.devices': ['Network', 'Device Inventory'],
+    'network.meraki': ['Network', 'Cisco Meraki bağlantısı'],
     'network.vlans': ['Network', 'VLANs'], 'network.radius': ['Network', 'RADIUS Clients'],
     'system.services': ['System', 'Servisler'],
     'system.power': ['System', 'Sunucu yeniden başlatma / kapatma'],
