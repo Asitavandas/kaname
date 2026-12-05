@@ -12,6 +12,7 @@ const groupNames=new Map(), $=id=>document.getElementById(id);
 const can=(key,write=false)=>session && (session.permissions[key]==='write'||(!write&&session.permissions[key]==='read'));
 const viewPermissions={'access-events':['audit.events'],services:['system.services'],'network-devices':['network.devices'],setup:['setup.product','setup.directory','setup.network'],policies:['policies.rules'],simulate:['simulate.scenarios'],audit:['audit.events'],certificates:['certificates.authority'],directory:['directory.connection'],identities:['directory.catalog'],system:['system.administrators'],profiles:['system.profiles'],vlans:['network.vlans'],'radius-clients':['network.radius']};
 viewPermissions['windows-connector']=['system.connectors'];
+viewPermissions['network-devices'].push('network.meraki');
 viewPermissions.overview=[...new Set(Object.values(viewPermissions).flat())];
 let messageTimer=0;
 function message(value,tone='info'){

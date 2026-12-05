@@ -30,7 +30,7 @@ class MerakiError(Exception):
         self.retry_after = retry_after
 
 
-def _identifier(value):
+def meraki_resource_id(value):
     if type(value) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value):
         raise MerakiError('MERAKI_INVALID_RESOURCE')
     return value
@@ -84,7 +84,7 @@ class MerakiReadClient:
         self._bearer = bearer
 
     def organization_devices(self, organization_id):
-        target = f'{PREFIX}/organizations/{_identifier(organization_id)}/devices?perPage=100'
+        target = self._organization_target(organization_id)
         deadline = time.monotonic() + READ_BUDGET
         host = HOST
         devices = []
@@ -103,13 +103,21 @@ class MerakiReadClient:
             host, target = _vendor_link(next_pages[0], host, target)
         raise MerakiError('MERAKI_PAGE_LIMIT')
 
+    def probe_organization(self, organization_id):
+        target = self._organization_target(organization_id)
+        self._get(HOST, target, time.monotonic() + READ_BUDGET)
+
+    @staticmethod
+    def _organization_target(organization_id):
+        return f'{PREFIX}/organizations/{meraki_resource_id(organization_id)}/devices?perPage=100'
+
     def switch_ports(self, serial):
-        target = f'{PREFIX}/devices/{_identifier(serial)}/switch/ports'
+        target = f'{PREFIX}/devices/{meraki_resource_id(serial)}/switch/ports'
         items, _, _ = self._get(HOST, target, time.monotonic() + READ_BUDGET)
         return _inventory_fields(items, PORT_FIELDS)
 
     def wireless_ssids(self, network_id):
-        target = f'{PREFIX}/networks/{_identifier(network_id)}/wireless/ssids'
+        target = f'{PREFIX}/networks/{meraki_resource_id(network_id)}/wireless/ssids'
         items, _, _ = self._get(HOST, target, time.monotonic() + READ_BUDGET)
         return _inventory_fields(items, SSID_FIELDS)
 
