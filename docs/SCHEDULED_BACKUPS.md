@@ -88,6 +88,35 @@ korunan dosya/iş durumu/PID karşılaştırması başarılı olunca timer açı
 Hata halinde yalnız bu kurulumun eklediği feature unit/kodları geri alınır;
 oluşmuş yedekler tanılama için korunur. Mevcut farklı unit/kod üzerine yazılmaz.
 
+## Sunucu dışında saklamak için yedeği şifreleme
+
+`tools/seal_backup.py`, planlı yedeğin `.tar.gz` dosyasını Ubuntu'nun `age`
+paketiyle şifreler ve kurtarma tarafında açar. Kurtarma yöneticisi `age-keygen`
+ile ayrı bir X25519 anahtar çifti oluşturur. Özel anahtar kurtarma tarafında
+saklanır. Yedek sunucusuna doğrulanmış `age1…` açık anahtarı verilir. İki komut
+için de operatörün sahip olduğu `0700` izinli bir çıktı dizini gerekir.
+
+Özgün SHA-256 değerini planlı yedeğin `last-success.json` dosyasındaki `sha256`
+alanından al ve kurtarma
+tarafında güvenilen ayrı bir kayıttan doğrula. Örnekte `ARCHIVE`, `ORIGINAL_SHA`,
+`RECIPIENT` ve `RECOVERY_IDENTITY` operatörün belirlediği değerlerdir.
+
+```bash
+python3 tools/seal_backup.py seal --input "$ARCHIVE" --sha256 "$ORIGINAL_SHA" \
+  --recipient "$RECIPIENT" --output /srv/authwire-export/backup.tar.gz.age
+
+python3 tools/seal_backup.py open --input /srv/authwire-incoming/backup.tar.gz.age \
+  --sha256 "$ORIGINAL_SHA" --identity "$RECOVERY_IDENTITY" \
+  --output /srv/authwire-recovery/backup.tar.gz
+
+python3 tools/offline_restore_check.py --backup /srv/authwire-recovery/backup.tar.gz \
+  --sha256 "$ORIGINAL_SHA" --workspace /srv/authwire-recovery/checks
+```
+
+Çıktı ancak işlem ve SHA-256 kontrolü başarılı olunca `0600` izinleriyle
+yayınlanır. Komut, var olan çıktı dosyasının üzerine yazmaz. Açılan arşiv yalnız
+kurtarma ortamında tutulur. Aktarım hedefi ve aktarım planlaması ayrı yapılandırılır.
+
 ## Açık kalan kabul kapıları
 
 Bu yerel arşiv kendi başına sunucu/disk kaybına karşı ikinci kopya değildir.
