@@ -4,7 +4,6 @@ import io
 import json
 import uuid
 import zipfile
-from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from cryptography import x509

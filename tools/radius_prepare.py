@@ -40,7 +40,7 @@ def prepare(source, destination):
                     raise ValueError('Oversized RADIUS runtime file')
                 files[relative] = {
                     'sha256': hashlib.sha256(data).hexdigest(),
-                    'mode': path.stat().st_mode & 0o777,
+                    'mode': path.stat().st_mode & 0o755,
                     'data': data,
                 }
     manifest = json.dumps({
@@ -62,7 +62,9 @@ def prepare(source, destination):
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
             target.write_bytes(row['data'])
             target.chmod(row['mode'])
-        (pending / 'RADIUS_RUNTIME_MANIFEST.json').write_bytes(manifest)
+        manifest_path = pending / 'RADIUS_RUNTIME_MANIFEST.json'
+        manifest_path.write_bytes(manifest)
+        manifest_path.chmod(0o644)
         os.rename(pending, destination)
     return {'staged': True, 'runtime_digest': digest, 'files': len(files),
             'upstream_commit': UPSTREAM_COMMIT, 'upstream_patches': UPSTREAM_PATCHES}

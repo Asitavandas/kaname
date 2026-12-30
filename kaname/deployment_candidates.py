@@ -3,7 +3,6 @@
 Importing a receipt never grants execution authority. A future typed worker must
 independently verify it before any GPO staging can become available.
 """
-import json
 import re
 import secrets
 import time

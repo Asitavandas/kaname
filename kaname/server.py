@@ -22,7 +22,7 @@ from .models import (ValidationError, address, array, boolean, dns_name, enum, k
                      strict_json, text)
 from .policy import VerifiedIdentity, evaluate, radius_vlan_attributes, policy_conflicts, PolicyConflictError
 from .store import ConflictError, Store
-from .directory import DirectoryError, read_windows_directory, check_windows_directory, validate_connection
+from .directory import DirectoryError, read_windows_directory, check_windows_directory
 from .operations import Operations
 from .planning import Planning
 from .deployment import Deployment, DeploymentError
@@ -443,7 +443,6 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.server.tls or self.headers.get('Host') not in self.server.hosts or
             any(self.headers.get(h) is not None for h in ('Origin','Cookie','Authorization'))):
             self.respond(403, {'error':'CONNECTOR_REQUEST_REJECTED'}); return
-        import time
         with self.server.connector_peer_lock:
             now = time.monotonic()
             rates = {k:v for k,v in self.server.connector_peer_rates.items() if now-v[0] < 60}

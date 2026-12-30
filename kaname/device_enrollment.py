@@ -30,7 +30,7 @@ from .directory import DirectoryError
 from .directory_linux import read_linux_directory
 from .enrollment import EnrollmentError, EnrollmentService, client_csr
 from .models import boolean, dns_name, integer, keys, text
-from .pki import PKIError, PEM, instant, public_der
+from .pki import PEM, instant, public_der
 from .radius import CurrentDirectoryAccount
 from .vault import Vault
 

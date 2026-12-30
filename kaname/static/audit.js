@@ -1,5 +1,5 @@
 'use strict';
-let auditPage=null,auditQuery=null,auditLoading=false,auditRequest=0,auditLoadedKey='';
+let auditPage=null,auditLoading=false,auditRequest=0,auditLoadedKey='';
 const auditNames={config_saved:'Temel ayarlar kaydedildi',policies_saved:'Erişim kuralları kaydedildi',network_saved:'Ağ ayarları kaydedildi',directory_connection_saved:'LDAP bağlantısı kaydedildi',directory_synced:'Dizin okundu',directory_health_error:'Dizin bağlantı hatası',directory_health_restored:'Dizin bağlantısı düzeldi',radius_secret_viewed:'RADIUS shared secret görüntülendi',service_action_requested:'Servis işlemi talep edildi',device_profile_saved:'Sertifika profili kaydedildi',device_certificate_issued:'Cihaz sertifikası üretildi',device_certificate_installed:'Sertifika kurulumu onaylandı',device_certificate_superseded:'Önceki sertifika değiştirildi',device_renewal_requested:'Yenileme talep edildi',pki_certificate_revoked:'Sertifika iptal edildi',pki_certificate_archived:'Sertifika arşivlendi',pki_crl_refreshed:'İptal listesi yenilendi',device_crl_refreshed:'Cihaz iptal listesi yenilendi',admin_login:'Panel girişi başarılı',admin_user_saved:'Panel hesabı kaydedildi',admin_profile_saved:'Yetki profili kaydedildi',admin_user_deleted:'Panel hesabı silindi',admin_profile_deleted:'Yetki profili silindi',admin_password_changed:'Panel parolası değiştirildi'};
 function auditText(tag,value){const e=document.createElement(tag);e.textContent=value;return e;}
 function auditFilters(){
@@ -17,7 +17,7 @@ function auditControls(){
   $('audit-reset').disabled=!allowed||auditLoading;$('audit-apply').disabled=!allowed||auditLoading;$('audit-next').disabled=!allowed||auditLoading||!fresh||!auditPage?.has_more;
   $('audit-export').disabled=!allowed||auditLoading||!fresh||!auditPage?.events.length;
 }
-function resetAudit(){auditRequest++;auditPage=null;auditQuery=null;auditLoading=false;auditLoadedKey='';$('audit-filters').reset();$('audit-list').replaceChildren();$('audit-storage').textContent='';$('audit-feedback').textContent='';auditControls();}
+function resetAudit(){auditRequest++;auditPage=null;auditLoading=false;auditLoadedKey='';$('audit-filters').reset();$('audit-list').replaceChildren();$('audit-storage').textContent='';$('audit-feedback').textContent='';auditControls();}
 function auditPermissions(){
   const option=$('audit-source').querySelector('[value="administrators"]');option.hidden=option.disabled=!can('system.administrators');
   if(!can('audit.events')){if(auditPage)resetAudit();}
@@ -50,7 +50,7 @@ async function loadAuditHistory({next=false,background=false}={}){
     const page=await api('/api/audit/history?'+new URLSearchParams(query));
     if(request!==auditRequest||generation!==authGeneration||!can('audit.events')||page.source==='administrators'&&!can('system.administrators'))return;
     if(auditKey()!==key){$('audit-feedback').textContent='Filtreler değişti. Uygula ile güncel aramayı çalıştırın.';return;}
-    auditPage=page;auditQuery=query;auditLoadedKey=key;renderAudit();
+    auditPage=page;auditLoadedKey=key;renderAudit();
   }catch(error){if(generation===authGeneration&&request===auditRequest&&error.code!=='SESSION_CHANGED')$('audit-feedback').textContent=error.code==='AUDIT_QUERY_LIMIT'?'Arama sınırı aşıldı. Tarih veya olay filtresini daraltın.':error.code==='INVALID_INPUT'?'Filtreleri kontrol edin. Olay kodunda küçük harf, rakam ve alt çizgi kullanın.':'Kayıtlar alınamadı. Önceki liste korunuyor; yeniden deneyin.';}
   finally{if(generation===authGeneration&&request===auditRequest){auditLoading=false;auditControls();}}
 }
