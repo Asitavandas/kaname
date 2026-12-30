@@ -231,7 +231,7 @@ $('dep-candidate-form').addEventListener('submit',async event=>{
    const box=$('dep-candidate-preview');box.replaceChildren(depNode('p','Paket: '+(preview.artifact_kind==='combined_machine_v1'?'Sertifika kurulumu + ağ profilleri':'Ağ profilleri')),depNode('p','Plan: '+preview.plan_id+' · v'+preview.plan_version),depNode('p','GPO: '+preview.gpo_id),depNode('p','Manifest: '+preview.manifest_sha256),depNode('p','Yalnız operatör bildirimi kaydedilecek. Connector doğrulaması veya GPO uygulaması yapılmaz.'));
    if(preview.artifact_kind==='combined_machine_v1')box.append(depNode('p','Taslak SHA256: '+preview.draft_sha256));
    $('dep-candidate-save').textContent='Kaydet';
-  }else{const result=await api('/api/deployment/candidates/record',{...candidateRequest,preview_hash:candidatePreview.preview_hash});
+  }else{await api('/api/deployment/candidates/record',{...candidateRequest,preview_hash:candidatePreview.preview_hash});
    if(generation!==authGeneration)return;$('dep-candidate-dialog').close();await loadCandidateStatus();if(generation===authGeneration)$('dep-candidate-feedback').textContent='Hazırlık sonucu kaydedildi. Connector doğrulaması bekleniyor.';
   }
  }catch(error){if(generation!==authGeneration)return;

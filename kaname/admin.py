@@ -8,7 +8,6 @@ import secrets
 import sqlite3
 import time
 import uuid
-from pathlib import Path
 
 from .models import ValidationError, boolean, integer, keys, text
 from .store import ConflictError

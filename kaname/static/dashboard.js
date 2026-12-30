@@ -115,7 +115,6 @@ $('dashboard-accept-card').addEventListener('click',()=>dashboardAccess('accept'
 document.addEventListener('visibilitychange',()=>{clearTimeout(dashboardTimer);clearTimeout(dashboardResourceTimer);if(dashboardVisible()){loadDashboard();dashboardScheduleResources();}});
 
 function renderDashboardBackup(value){
- dashboardBackupData=value;
  const badge=$('dashboard-backup'),detail=$('dashboard-backup-detail');
  if(!can('system.services')){badge.textContent='Yetki yok';badge.dataset.status='pending';detail.textContent='Servis görüntüleme yetkisi gerekiyor.';dashboardRenderExtraStatus();return;}
  const at=Date.parse(value?.last_success_at),age=Date.now()-at;
@@ -125,8 +124,8 @@ function renderDashboardBackup(value){
 }
 
 // Optional widgets use current, permission-filtered server readings.
-let dashboardResourceData=null,dashboardResourceTimer=0,dashboardResourceRequest=0,dashboardResourcesLoading=false,dashboardBackupData=null;
-function dashboardResourceReset(){clearTimeout(dashboardResourceTimer);dashboardResourceRequest++;dashboardResourcesLoading=false;dashboardResourceData=null;dashboardBackupData=null;renderDashboardResources();}
+let dashboardResourceData=null,dashboardResourceTimer=0,dashboardResourceRequest=0,dashboardResourcesLoading=false;
+function dashboardResourceReset(){clearTimeout(dashboardResourceTimer);dashboardResourceRequest++;dashboardResourcesLoading=false;dashboardResourceData=null;renderDashboardResources();}
 function dashboardResourcesWanted(){return dashboardVisible()&&can('system.services')&&dashboardLayout.some(x=>['cpu','memory','disk','uptime'].includes(x.id));}
 function dashboardScheduleResources(){clearTimeout(dashboardResourceTimer);if(dashboardResourcesWanted())loadDashboardResources();}
 async function loadDashboardResources(){
@@ -176,7 +175,7 @@ function dashboardChangeWidgets(next){
  if(!dashboardEditing){if(!dashboardPersistLayout(next))return false;dashboardSavedLayout=structuredClone(next);}
  dashboardLayout=next;dashboardApplyLayout();dashboardLayoutControls();dashboardRenderCatalog();dashboardScheduleResources();return true;
 }
-function dashboardAddWidget(id){const definition=dashboardWidgetDefinitions.find(x=>x[0]===id);if(!definition||!dashboardWidgetAllowed(id)||dashboardLayout.some(x=>x.id===id))return;const [key,_title,_selector,cols,rows]=definition;if(dashboardChangeWidgets([...dashboardLayout,{id:key,cols,rows}]))dashboardAnnounce(definition[1]+' eklendi.');}
+function dashboardAddWidget(id){const definition=dashboardWidgetDefinitions.find(x=>x[0]===id);if(!definition||!dashboardWidgetAllowed(id)||dashboardLayout.some(x=>x.id===id))return;const [key,title, ,cols,rows]=definition;if(dashboardChangeWidgets([...dashboardLayout,{id:key,cols,rows}]))dashboardAnnounce(title+' eklendi.');}
 function dashboardRemoveWidget(id){if(!dashboardEditing)return;if(!dashboardLayout.some(x=>x.id===id))return;const title=dashboardWidgetDefinitions.find(x=>x[0]===id)?.[1];if(dashboardChangeWidgets(dashboardLayout.filter(x=>x.id!==id)))dashboardAnnounce(title+' kaldırıldı. Widget Ekle ile geri ekleyebilirsiniz.');}
 function dashboardRenderCatalog(){
  const host=$('dashboard-widget-list');if(!host)return;host.replaceChildren();const query=$('dashboard-widget-search').value.trim().toLocaleLowerCase('tr');
@@ -211,7 +210,7 @@ const dashboardWidgetDefinitions=[
 const dashboardWidgetMeta={};
 for(const [id]of dashboardWidgetDefinitions){const system=['health','cpu','memory','disk','uptime','backup'].includes(id),certificate=['certificates','expiring','crl'].includes(id);dashboardWidgetMeta[id]={category:system?'Sistem':certificate?'Sertifikalar':'Erişim',permission:id==='health'?null:system?'system.services':certificate?'certificates.authority':'audit.events',description:{cpu:'Sunucunun örnek aralığındaki işlemci kullanımı.',memory:'Sunucunun kullanılan ve kullanılabilir RAM miktarı.',disk:'AuthWire verilerinin bulunduğu dosya sisteminin kapasitesi.',uptime:'Sunucunun son açılışından bu yana geçen süre.',backup:'Son doğrulanmış yedek durum kaydı.',crl:'Çalışan sertifika iptal listesinin güncelliği.'}[id]||'Seçilen döneme ait '+dashboardWidgetDefinitions.find(x=>x[0]===id)[1].toLocaleLowerCase('tr')+'.'};}
 let dashboardLayout=[],dashboardSavedLayout=[],dashboardLayoutAccount=null,dashboardEditing=false,dashboardGesture=null,dashboardColumns=12,dashboardTiltFrame=0;
-const dashboardDefaultLayout=()=>[...dashboardWidgetDefinitions.slice(0,4),...dashboardWidgetDefinitions.slice(10,13),...dashboardWidgetDefinitions.slice(4,10)].map(([id,_title,_selector,cols,rows])=>({id,cols,rows}));
+const dashboardDefaultLayout=()=>[...dashboardWidgetDefinitions.slice(0,4),...dashboardWidgetDefinitions.slice(10,13),...dashboardWidgetDefinitions.slice(4,10)].map(([id, , ,cols,rows])=>({id,cols,rows}));
 function dashboardLayoutKey(){return 'authwire.dashboard.layout.v2.'+encodeURIComponent(session?.user?.id||'');}
 function dashboardReadLayout(value,legacy=false){
  if(!value||value.version!==(legacy?1:2)||!Array.isArray(value.items)||value.items.length>(legacy?10:dashboardWidgetDefinitions.length)||legacy&&value.items.length!==10)return null;
