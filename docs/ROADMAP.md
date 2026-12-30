@@ -180,6 +180,14 @@ kapsam, ihtiyaç duyulan cihaz için G02/G03 salt okuma, bunlara bağlı G04 ve
 son olarak B11/G06/G07. PEAP/NPS kapsam genişlemesi, proxy/failover ve tam
 appliance teslimi bu dar EAP-TLS pilotunun tamamlanmasıyla eşit değildir.
 
+## Planlanan cihaz ve misafir erişimi
+
+| Madde | Durum | Kabul ölçütü | Ön koşul |
+| --- | --- | --- | --- |
+| MAB ile yazıcı ve kamera erişimi | Beklemede | Onaylı yazıcı ve kameralar kendi VLAN’ına alınır. Yazıcı erişimi baskı sunucusuna, kamera erişimi NVR’a sınırlandırılır. Tanımsız cihaz için ret veya karantina saha testi yapılır. | G02 ve G04 · Pilot switch’te istemci bazlı MAC doğrulaması ve VLAN ataması. |
+| Aynı switch portunda IP telefon ve PC | Beklemede | Telefon ses VLAN’ında ve arkasındaki PC kendi EAP‑TLS oturumuyla veri VLAN’ında çalışır. PC çıkarıldığında telefonun oturumu devam eder. Yetkisiz PC kurumsal veri VLAN’ına giremez. | G04 ve G06 · Switch’te ayrı ses/veri yetkilendirmesi, telefonda PC’nin 802.1X trafiğini iletme desteği. |
+| Misafir Wi‑Fi portalı | Beklemede | Sertifikasız misafir portal üzerinden misafir VLAN’ına ve internete erişir. Kurumsal ağ erişimi kapalıdır. Tek SSID senaryosu, AP misafir için ayrı bir ilk bağlantı yöntemi desteklediğinde ayrıca doğrulanır. | B10 ve G03 · AP’nin portal ve misafir izolasyonu desteği. |
+
 ## Değişiklik koruması
 
 Panel/rehber/test işleri mevcut CA'yı, signed Windows istemcisini, policy/NAS/
