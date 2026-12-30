@@ -6,6 +6,7 @@ The caller supplies an explicit query-only SQLite snapshot and pinned old networ
 import hashlib
 import io
 import json
+from pathlib import Path
 import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
