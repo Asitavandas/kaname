@@ -144,7 +144,15 @@ class RuntimeTests(unittest.TestCase):
 
     def test_staged_runtime_manifest_and_unit_bind_are_deterministic(self):
         staged = self.root / 'staged'
+        dictionary = self.prefix / 'share/freeradius/dictionary'
+        dictionary.chmod(0o664)
         result = prepare(self.prefix, staged)
+        self.assertEqual((staged / 'share/freeradius/dictionary').stat().st_mode & 0o777, 0o644)
+        self.assertEqual((staged / 'RADIUS_RUNTIME_MANIFEST.json').stat().st_mode & 0o777, 0o644)
+        self.assertEqual(dictionary.stat().st_mode & 0o777, 0o664)
+        dictionary.chmod(0o644)
+        self.assertEqual(prepare(self.prefix, self.root / 'restaged')['runtime_digest'],
+                         result['runtime_digest'])
         files, raw = verified_runtime(staged, result['runtime_digest'])
         self.assertEqual(['58bafac6e5d4eb098d533cc0e7fe2fd41a73d213'], json.loads(raw)['upstream_patches'])
         self.assertIn('sbin/radiusd', files)

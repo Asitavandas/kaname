@@ -10,6 +10,7 @@ from unittest.mock import patch
 from kaname.dashboard import summary
 from kaname import radius_events
 from tools import service_control_broker as broker
+from tools.scheduled_backup import atomic_json
 from .test_radius_events import event
 from . import test_admin as admins
 
@@ -126,7 +127,8 @@ class DashboardTests(unittest.TestCase):
     def test_backup_projection_fixed_metadata_and_no_raw_fields(self):
         with tempfile.TemporaryDirectory() as folder:
             p=Path(folder);good={'producer':'authwire-scheduled-backup-v1','event':'BACKUP_SUCCESS','created_utc':NOW.isoformat(),'archive_read_verified':True,'sqlite_integrity_verified':True,'backup':'secret/path','sha256':'private'}
-            for name in ['last-run.json','last-success.json']:(p/name).write_text(json.dumps(good))
+            for name in ('last-run.json', 'last-success.json'):
+                atomic_json(p / name, good)
             # Fixture ancestors include /tmp; replace ownership/mode check for this isolated probe only.
             real=Path.lstat
             def info(path):
@@ -141,7 +143,12 @@ class DashboardTests(unittest.TestCase):
             with patch.object(broker,'BACKUP_STATUS_ROOT',p),patch.object(Path,'lstat',info),patch.object(broker.os,'fstat',fstat):
                 value=broker.backup_status();self.assertTrue(value['available']);self.assertNotIn('secret',str(value));self.assertNotIn('private',str(value))
                 (p/'last-run.json').write_text(json.dumps({**good,'event':'BACKUP_FAILED'}));self.assertFalse(broker.backup_status()['last_run_succeeded'])
-                (p/'last-run.json').write_text('{}');self.assertFalse(broker.backup_status()['available'])
+                last_run = p / 'last-run.json'
+                last_run.chmod(0o660)
+                self.assertFalse(broker.backup_status()['available'])
+                last_run.chmod(0o600)
+                last_run.write_text('{}')
+                self.assertFalse(broker.backup_status()['available'])
 
 class DashboardHTTPTests(unittest.TestCase):
     setUp=admins.AdministratorHTTPTests.setUp
